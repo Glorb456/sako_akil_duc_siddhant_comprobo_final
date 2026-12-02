@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lincoln Log Placer</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <h1>Lincoln Log Placer</h1>
+      <p class="subtitle">CompRobo Final Project - Sako, Akil, Duc &amp; Siddhant</p>
+      <nav>
+        <a href="#overview">Overview</a>
+        <a href="#system">System</a>
+        <a href="#progress">Progress</a>
+        <a href="#milestone2">Milestone 2</a>
+        <a href="#team">Team</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="overview">
+      <h2>Overview</h2>
+      <p>We plan to use the WidowX arm by Trossen Robotics as well as machine vision strategies to localize our robot in 3d space. We will then use the arm to pick up and place Lincoln Logs to build a small tower, and then finally place the roof on top.</p>
+      <img src="arm.png" alt="WidowX arm">
+      <p>Below is a sketch for our plan and our setup. The camera will likely be a Zed2I depth camera which will allow us to track our progress on the tower, as well as where the next log to pick up is.</p>
+      <img src="3dsketch.png" alt="WidowX arm">
+
+    </section>
+
+    <section id="system">
+      <h2>System</h2>
+      <p></p>
+      <img src="sysarch.png" alt="WidowX arm">
+    </section>
+
+    <section id="progress">
+      <h2>Progress</h2>
+      <p>We are working to get the simulation functional, and we have managed to get a proof of concept of the arm functioning, which includes the ability to pick up and place logs and the roof with teleop, with a demo video below.</p>
+      <img src="rvissim.png" alt="WidowX arm">
+      <iframe
+      width="560"
+      height="315"
+      src="https://www.youtube.com/embed/8BS0kpvEQ5U"
+      title="YouTube video player"
+      allowfullscreen>
+    </iframe>   
+    </section>
+
+    <section id="milestone2">
+      <h2>Milestone 2</h2>
+
+      <h3>MVP and Stretch Goal Update</h3>
+      <p>Our minimum viable product has narrowed since the original proposal. The arm will pick up Lincoln Logs from a set of predetermined, hardcoded coordinates and stack two layers, showing that both stacking directions work correctly. This gives us a working, demonstrable system without depending on vision to succeed first. Our stretch goal keeps the original ambition: full reliance on vision, where the arm identifies any log in frame and computes inverse kinematics automatically to stack it in the correct position and layer.</p>
+
+      <h3>Computational and Hardware Setup</h3>
+      <p>We are building on the <a href="https://github.com/rail-berkeley/bridge_data_robot">bridge_data_robot</a> repository to interface with the WidowX arm. Teleoperation is already working through that repository's C to Python bridge. Akil is currently setting up a Gazebo simulation of the arm, which will let us test motion and control without needing constant access to the physical hardware.</p>
+
+      <h3>Major Project Components and Status</h3>
+      <ul>
+        <li><strong>Arm control and communication:</strong> bridge_data_robot repository, with teleop functioning.</li>
+        <li><strong>Simulation:</strong> Gazebo model of the WidowX arm, in progress.</li>
+        <li><strong>Computer vision:</strong> OpenCV, planned around <code>minAreaRect</code>, <code>HoughLinesP</code>, and <code>matchShapes</code> for detecting and orienting logs. Not yet implemented.</li>
+        <li><strong>Motion planning:</strong> MoveIt is under consideration, not yet decided.</li>
+      </ul>
+      <p>None of these components are integrated with each other yet. Each is being built and tested on its own.</p>
+
+      <h3>Risks to Reaching the MVP</h3>
+      <p>The main risks are servo drift on the arm, calibration accuracy between the arm and the camera, and variation between individual wood blocks. Since the MVP relies on hardcoded movements to fixed coordinates, any inconsistency in a log's exact size or position could cause a pickup to fail even when the motion itself is correct.</p>
+
+      <h3>Goals for Milestone 2</h3>
+      <p>Our goal for this milestone is to get the Gazebo simulation fully mimicking the real robot and to get the OpenCV detection pipeline working on its own. We are not attempting integration between vision and arm control yet. That step comes once both pieces are independently reliable.</p>
+    </section>
+
+    <section id="team">
+      <h2>Team</h2>
+      <ul class="team-list">
+        <li>Sako</li>
+        <li>Akil</li>
+        <li>Duc</li>
+        <li>Siddhant</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p><a href="https://github.com/Glorb456/sako_akil_duc_siddhant_comprobo_final">View on GitHub</a></p>
+    </div>
+  </footer>
+</body>
+</html>
