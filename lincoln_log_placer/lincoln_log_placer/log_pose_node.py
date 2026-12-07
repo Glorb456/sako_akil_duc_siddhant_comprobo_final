@@ -28,6 +28,8 @@ from sensor_msgs.msg import Image  # noqa: E402
 from geometry_msgs.msg import PoseStamped  # noqa: E402
 from cv_bridge import CvBridge  # noqa: E402
 
+from lincoln_log_placer.log_database import log_dict  # noqa: E402
+
 
 def rotation_matrix_to_quaternion(R):
     """ 3x3 rotation matrix -> (w, x, y, z) quaternion, Shepperd's method. """
@@ -69,12 +71,12 @@ class LogPoseNode(Node):
         self.declare_parameter('tag_size', 0.015)      # meters, printed black-square edge
         self.declare_parameter('hfov_deg', 62.2)       # used only without calib_path
         self.declare_parameter('calib_path', '')
-        self.declare_parameter('log_tag_pairs', [0, 1])  # flat list: id_a, id_b, id_a, id_b, ...
         self.declare_parameter('flip_180', True)
 
         self.tag_size = self.get_parameter('tag_size').value
-        pairs_flat = self.get_parameter('log_tag_pairs').value
-        self.log_pairs = [tuple(pairs_flat[i:i + 2]) for i in range(0, len(pairs_flat), 2)]
+        # log number -> (tag_id_a, tag_id_b), the single source of truth for which
+        # two tags are mounted on the same log (see log_database.py)
+        self.log_pairs = log_dict
         self.flip_180 = self.get_parameter('flip_180').value
         self.hfov = np.radians(self.get_parameter('hfov_deg').value)
 
@@ -98,7 +100,7 @@ class LogPoseNode(Node):
         self.pose_pub = self.create_publisher(PoseStamped, 'log_pose/log_pose', 10)
 
         self.timer = self.create_timer(1.0 / 30.0, self.on_timer)
-        self.get_logger().info(f'log_pose_node up, camera {cam_idx}, pairs {self.log_pairs}')
+        self.get_logger().info(f'log_pose_node up, camera {cam_idx}, tracking {len(self.log_pairs)} logs')
 
     def intrinsics(self, w, h):
         """ Calibrated K/D if given, else a pinhole guess from the assumed FOV
@@ -140,7 +142,7 @@ class LogPoseNode(Node):
             cv2.putText(frame, f'ID {tag_id}', tuple(pts[0] + [0, -10]),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
 
-        for id_a, id_b in self.log_pairs:
+        for log_id, (id_a, id_b) in self.log_pairs.items():
             if id_a not in detections or id_b not in detections:
                 continue
             tag_a, tag_b = detections[id_a], detections[id_b]
@@ -156,7 +158,8 @@ class LogPoseNode(Node):
 
             pose_msg = PoseStamped()
             pose_msg.header.stamp = now
-            pose_msg.header.frame_id = 'camera'
+            # log number baked into frame_id since one topic carries every log's pose
+            pose_msg.header.frame_id = f'log_{log_id}_camera'
             pose_msg.pose.position.x = float(midpoint[0])
             pose_msg.pose.position.y = float(midpoint[1])
             pose_msg.pose.position.z = float(midpoint[2])
@@ -171,7 +174,7 @@ class LogPoseNode(Node):
             mid_px = (center_a + center_b) // 2
             cv2.line(frame, tuple(center_a), tuple(center_b), (0, 200, 255), 2)
             cv2.circle(frame, tuple(mid_px), 6, (0, 0, 255), -1)
-            cv2.putText(frame, f'log[{id_a},{id_b}] dist={np.linalg.norm(midpoint):.2f}m',
+            cv2.putText(frame, f'log {log_id} [{id_a},{id_b}] dist={np.linalg.norm(midpoint):.2f}m',
                         tuple(mid_px + np.array([10, -10])),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA)
 
