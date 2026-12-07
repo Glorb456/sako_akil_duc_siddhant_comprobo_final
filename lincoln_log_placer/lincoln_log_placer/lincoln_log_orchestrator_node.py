@@ -1,11 +1,96 @@
 #a finite state machine that switches between looking for log, picking up the log,
 #moving towards the current structure, and placing the log on the structure
 #localizes the robot in space, knows the current state of the log tower
-#subscribes to : servo positions
-#publishes to : motor control topic
+#subscribes to : 'logs' (Float32MultiArray from vision_node)
+#controls the arm : the WidowX runs ROS 1 inside the robonet docker container, so it can't be
+#   reached with ROS 2 topics. Instead this node talks to the container's movement server
+#   (`widowx_env_service --server`, port 5556) with WidowXClient, the same way teleop.py does.
+#   See bridge_data_robot-main/STARTUP.md for starting the container and server.
 
-def main():
-    print('Hi from lincoln_log_placer.')
+import socket
+from time import sleep
+import numpy as np
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Float32MultiArray
+from widowx_envs.widowx_env_service import WidowXClient, WidowXConfigs, WidowXStatus
+
+from lincoln_log_placer.vision_node import logs_from_msg
+
+ARM_IP = 'localhost'  # IP of the computer running the robonet container
+ARM_PORT = 5556
+
+
+class lincoln_log_orchestrator_node(Node):
+
+    def __init__(self):
+        super().__init__('lincoln_log_orchestrator_node')
+
+        self.log_list = []  # latest list of log objects from vision_node
+        self.gripper_open = 1.0  # 1.0 is open, 0.0 is closed
+
+        self.arm = None
+        self.arm_ready = self.start_arm()
+
+        self.create_subscription(Float32MultiArray, 'logs', self.process_logs, 10)
+        self.get_logger().info('Orchestrator started')
+
+    def start_arm(self):
+        """ Connect to the arm's movement server and move the arm to its start pose,
+            returns False if the server isn't running """
+        # check the server is up first: if WidowXClient fails to connect, it freezes the
+        # whole program when it gets cleaned up
+        try:
+            socket.create_connection((ARM_IP, ARM_PORT), timeout=1).close()
+        except OSError:
+            self.get_logger().warn(f'no arm server at {ARM_IP}:{ARM_PORT}, running without the arm')
+            return False
+        self.arm = WidowXClient(host=ARM_IP, port=ARM_PORT)
+
+        env_params = dict(WidowXConfigs.DefaultEnvParams)
+        env_params['camera_topics'] = []  # the camera is plugged into this computer, not the robot
+        if self.arm.init(env_params, image_size=256) == WidowXStatus.NO_CONNECTION:
+            self.get_logger().warn('arm server did not answer init, running without the arm')
+            return False
+
+        # step actions are relative to the pose recorded by a reset, so reset once first
+        self.wait_for_arm()
+        self.arm.reset()
+        self.wait_for_arm()
+        self.get_logger().info('Arm ready')
+        return True
+
+    def wait_for_arm(self):
+        """ Block until the server answers again (it is silent while the arm is moving) """
+        sleep(1)
+        while self.arm.get_observation() is None:
+            sleep(1)
+
+    def move_arm(self, dx, dy, dz):
+        """ Move the gripper by (dx, dy, dz) meters from where it is now """
+        if self.arm_ready:
+            self.arm.step_action(np.array([dx, dy, dz, 0, 0, 0, self.gripper_open]))
+
+    def set_gripper(self, is_open):
+        """ Open (1.0) or close (0.0) the gripper """
+        self.gripper_open = is_open
+        if self.arm_ready:
+            self.arm.step_action(np.array([0, 0, 0, 0, 0, 0, self.gripper_open]))
+
+    def process_logs(self, msg):
+        """ Unpack the 'logs' message into a list of log objects """
+        self.log_list = logs_from_msg(msg)
+
+    #cannot currently pronate (twist arm on radial axis)
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = lincoln_log_orchestrator_node()
+    rclpy.spin(node)
+    if node.arm is not None:
+        node.arm.stop()
+    rclpy.shutdown()
 
 
 if __name__ == '__main__':
