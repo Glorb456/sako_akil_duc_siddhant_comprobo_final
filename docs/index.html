@@ -85,12 +85,13 @@
         and the internal inverse kinematics of the arm, we aim to fully autonomously 
         build at least a 2 layer cabin.</p>
 
-      <h3>Computational and Hardware Setup AKIL EDIT FIRST HALF OF THIS</h3>
+      <h3>Computational and Hardware Setup</h3>
       <p>We are building on the <a href="https://github.com/rail-berkeley/bridge_data_robot">bridge_data_robot</a> 
-        repository to interface with the WidowX arm. Teleoperation is already 
-        working through that repository's C to Python bridge. Akil is currently setting up 
-        a Gazebo simulation of the arm, which will let us test motion and control without 
-        needing constant access to the physical hardware. To determine the location of the 
+        repository to interface with the WidowX arm. We are also looking at the official documentation from trossen robotics which has MoveIt
+        packages in built into this. However, this is written for ROS 1. 
+        We are currently working on getting the right version of the repo for the jazzy distro. 
+        If this seems to yeild no result, we will utilize the packages from the rail-berkeley repo to control the arm autonomously and portray it in gazebo. 
+        To determine the location of the 
         logs we first using an open CV implementation of april tag detection and then solve 
         for the pose of each tag using the open CV solvePnP 
         function, the pixel locations of the tags, and the known dimensions of each tag. 
@@ -102,7 +103,7 @@
         <li><strong>Arm control and communication:</strong> bridge_data_robot repository, with teleop functioning.</li>
         <li><strong>Simulation:</strong> Gazebo model of the WidowX arm to test enable considerations.</li>
         <li><strong>Computer vision:</strong> OpenCV <code>ArucoDetector</code> and <code>solvePnP</code> for estimating the pose of logs.</li>
-        <li><strong>Motion planning:</strong> AKIL EDIT THIS: MoveIt and others libraries are under consideration.</li>
+        <li><strong>Motion planning:</strong> Official trossen robotics documentation to use MoveIt to autonomously plan motions.</li>
       </ul>
       <p>Each above component has or will be separately implemented .</p>
 
