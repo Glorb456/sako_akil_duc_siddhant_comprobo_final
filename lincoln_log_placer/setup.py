@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'lincoln_log_orchestrator_node = lincoln_log_placer.lincoln_log_orchestrator_node:main',
             'apriltag_viewer = lincoln_log_placer.apriltag_viewer:main',
+            'log_pose_node = lincoln_log_placer.log_pose_node:main',
         ],
     },
 )
