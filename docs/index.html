@@ -13,9 +13,10 @@
       <p class="subtitle">CompRobo Final Project - Sako, Akil, Duc &amp; Siddhant</p>
       <nav>
         <a href="#overview">Overview</a>
-        <a href="#system">System</a>
-        <a href="#progress">Progress</a>
+        <a href="#system">System Architecture</a>
+        <a href="#milestone1">Milestone 1</a>
         <a href="#milestone2">Milestone 2</a>
+        <a href="#finalsteps">Final Steps</a>
         <a href="#team">Team</a>
       </nav>
     </div>
@@ -32,15 +33,19 @@
     </section>
 
     <section id="system">
-      <h2>System</h2>
+      <h2>System Architecture</h2>
       <p></p>
-      <img src="sysarch.png" alt="WidowX arm">
+      <img src="PIE System Architecture.png" alt="WidowX arm">
     </section>
 
-    <section id="progress">
-      <h2>Progress</h2>
-      <p>We are working to get the simulation functional, and we have managed to get a proof of concept of the arm functioning, which includes the ability to pick up and place logs and the roof with teleop, with a demo video below.</p>
+    <section id="milestone1">
+      <h2>Milestone 1</h2>
+      <p>Our goal for milestone 1 was to simulte the WidowX arm and also connect
+        to it to validate the feasibility of our project.
+        We first breifly simulated simple movements as depicted below.</p>
       <img src="rvissim.png" alt="WidowX arm">
+      <p>Next, we successfully built a simple log house with the arm using teleop. 
+        The demo of the log and even roof placement is in the demo video below.</p>
       <iframe
       width="560"
       height="315"
@@ -52,27 +57,68 @@
 
     <section id="milestone2">
       <h2>Milestone 2</h2>
+        <p>Our goal for our second milestone was to implement the OpenCV log detection. While we have not yet integrated 
+          log vision and WidowX Arm control yet, our algorithm successfully localizes all visible lincoln logs 
+          in the 3D camera frame which is needed to determine correct poses to pass to the arm.
+          An image of one log with location and tag information overlayed is shown below.</p>  
+
+          <img src="CV1log.jpeg", alt="Singular log with cv">
+
+        <p>In the previous image, only one pose vector is shown since the 4th tag in the background 
+          is not recognized by our alrogithm.
+          Multiple logs and their poses are successfully determined when the correct <i>pairs</i> of 
+          april tags are in the FOV of the camera. An overlay of our algorithm depicting multiple 
+          <i>pairs</i> is depicted below.        </p>
+                <img src="CVMultiLog.jpeg", alt="multi log with cv">
+          
+          <p>Using ID information we can differentiate different logs including those already stacked on the cabin. 
+          In additional to log positional information, this is critical for choosing the appropriate logs to manipulate. </p>
 
       <h3>MVP and Stretch Goal Update</h3>
-      <p>Our minimum viable product has narrowed since the original proposal. The arm will pick up Lincoln Logs from a set of predetermined, hardcoded coordinates and stack two layers, showing that both stacking directions work correctly. This gives us a working, demonstrable system without depending on vision to succeed first. Our stretch goal keeps the original ambition: full reliance on vision, where the arm identifies any log in frame and computes inverse kinematics automatically to stack it in the correct position and layer.</p>
+      <p>Our minimum viable product is to have the arm autonomously pick up Lincoln Logs
+        from a set of predetermined, hardcoded coordinates and stack two layers, ensuring 
+        that both stacking directions work correctly. 
+        This gives us a working, demonstrable system that may physically build the cabin. 
+        Since we have successfully mapped the lincoln logs relative to the camera we are 
+        confident that we will be able to acheive our stretch goal as well: full reliance on computer vision. 
+        We will generate and send movements for the arm using april tags and CV. Then, using the pose of visible lincoln logs 
+        and the internal inverse kinematics of the arm, we aim to fully autonomously 
+        build at least a 2 layer cabin.</p>
 
-      <h3>Computational and Hardware Setup</h3>
-      <p>We are building on the <a href="https://github.com/rail-berkeley/bridge_data_robot">bridge_data_robot</a> repository to interface with the WidowX arm. Teleoperation is already working through that repository's C to Python bridge. Akil is currently setting up a Gazebo simulation of the arm, which will let us test motion and control without needing constant access to the physical hardware.</p>
+      <h3>Computational and Hardware Setup AKIL EDIT FIRST HALF OF THIS</h3>
+      <p>We are building on the <a href="https://github.com/rail-berkeley/bridge_data_robot">bridge_data_robot</a> 
+        repository to interface with the WidowX arm. Teleoperation is already 
+        working through that repository's C to Python bridge. Akil is currently setting up 
+        a Gazebo simulation of the arm, which will let us test motion and control without 
+        needing constant access to the physical hardware. To determine the location of the 
+        logs we first using an open CV implementation of april tag detection and then solve 
+        for the pose of each tag using the open CV solvePnP 
+        function, the pixel locations of the tags, and the known dimensions of each tag. 
+        Finally we take the midpoint of specific pairs of april tags to determine the pose 
+        of each log, then translating to the camera frame and finally the global or WidowX arm frame.</p>
 
       <h3>Major Project Components and Status</h3>
       <ul>
         <li><strong>Arm control and communication:</strong> bridge_data_robot repository, with teleop functioning.</li>
-        <li><strong>Simulation:</strong> Gazebo model of the WidowX arm, in progress.</li>
-        <li><strong>Computer vision:</strong> OpenCV, planned around <code>minAreaRect</code>, <code>HoughLinesP</code>, and <code>matchShapes</code> for detecting and orienting logs. Not yet implemented.</li>
-        <li><strong>Motion planning:</strong> MoveIt is under consideration, not yet decided.</li>
+        <li><strong>Simulation:</strong> Gazebo model of the WidowX arm to test enable considerations.</li>
+        <li><strong>Computer vision:</strong> OpenCV <code>ArucoDetector</code> and <code>solvePnP</code> for estimating the pose of logs.</li>
+        <li><strong>Motion planning:</strong> AKIL EDIT THIS: MoveIt and others libraries are under consideration.</li>
       </ul>
-      <p>None of these components are integrated with each other yet. Each is being built and tested on its own.</p>
+      <p>Each above component has or will be separately implemented .</p>
 
-      <h3>Risks to Reaching the MVP</h3>
-      <p>The main risks are servo drift on the arm, calibration accuracy between the arm and the camera, and variation between individual wood blocks. Since the MVP relies on hardcoded movements to fixed coordinates, any inconsistency in a log's exact size or position could cause a pickup to fail even when the motion itself is correct.</p>
 
-      <h3>Goals for Milestone 2</h3>
-      <p>Our goal for this milestone is to get the Gazebo simulation fully mimicking the real robot and to get the OpenCV detection pipeline working on its own. We are not attempting integration between vision and arm control yet. That step comes once both pieces are independently reliable.</p>
+    
+      <h3>Future Step and Obstacles</h3>
+      <p>Next we will implement autonomous robot movement, first in open loop then closed loop, 
+        not incorporating and fully integrating CV respectively. We have confience that with our sheduled meetings 
+        and in class worktimes that we will fully implement our stetch goal, however, we are choosing to implement closed loop building first in accordance with our MVP.
+        The main remaining risks are poor odometry readings caused by servo drift on the 
+        arm and any additional inconsistencies that may arise 
+        when command poses to the arm. In the event that we do not progress passed our MVP, 
+        the hardcoded movements to fixed coordinates and inconsistencies in log size and position 
+        could cause manipulation to fail even when the motion itself is correct.
+        We will assess and pivot as needed in the next week as 
+        now that we are implementing arm movement commands instead of relying on teleop.</p>
     </section>
 
     <section id="team">
