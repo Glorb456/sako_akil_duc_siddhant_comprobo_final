@@ -1,26 +1,44 @@
-#constantly sends data to vision node on the coordinates of different features we are searching for
-#possible uses HSV to determine what is a lincoln log and what is not, and maybe
-#an april tag in the middle of the lincoln log structure to determine where to put the logs
-#reads from : the camera plugged into this computer (/dev/videoN, same as calibration_demo.py),
-#   undistorted with calibration.npz
+#finds every lincoln log the camera can see from the two apriltags mounted in its divot,
+#and publishes all the logs every timestep
+#   p1, p2 : centers of the log's two tags, in meters in the camera frame
+#            (x right, y down, z out of the lens, as seen in the published image)
+#   vec    : unit normal pointing out of the divot (average of the two tags' normals)
+#   which two tags belong to which log comes from log_database.py
+#reads from : the RealSense color stream (/dev/videoN) at 1080p. Tags are found in the raw frame
+#   (undistorting the whole image blurs small tags), then only their corners are corrected with the calibration
 #publishes to : 'logs' (Float32MultiArray)
 #   every log is packed as 11 floats in a row:
 #   [p1x, p1y, p1z, p2x, p2y, p2z, vecx, vecy, vecz, in_structure, visible]
 #   in_structure and visible are 1.0 (true) or 0.0 (false)
-#   so log i lives at data[11*i : 11*i + 11]
+#   log number n lives at data[11*(n-1) : 11*(n-1) + 11]
+#publishes to : 'vision/image_annotated' (Image), the camera feed with the tags and logs drawn on
+#   it also pops up in a window when SHOW_WINDOW is True, or view it with:
+#   ros2 run rqt_image_view rqt_image_view /vision/image_annotated
 
 import os
-import numpy as np
-import cv2 as cv
-import rclpy
-from rclpy.node import Node
-from std_msgs.msg import Float32MultiArray
+os.environ.setdefault('OPENCV_LOG_LEVEL', 'ERROR')  # hide warnings about camera nodes that can't capture
+import numpy as np  # noqa: E402
+import cv2 as cv  # noqa: E402
+from pupil_apriltags import Detector  # noqa: E402
+import rclpy  # noqa: E402
+from rclpy.node import Node  # noqa: E402
+from rclpy.executors import ExternalShutdownException  # noqa: E402
+from std_msgs.msg import Float32MultiArray  # noqa: E402
+from sensor_msgs.msg import Image  # noqa: E402
+from cv_bridge import CvBridge  # noqa: E402
+
+from lincoln_log_placer.log_database import log_dict  # noqa: E402
 
 FLOATS_PER_LOG = 11
 
-# made by calibration_demo.py, sits next to this file
-CALIB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'calibration.npz')
-CAMERA_INDEX = 2  # /dev/videoN of the camera; calibration_demo.py lists the connected ones
+# the camera opens at the resolution saved in this file. calibration_1080p.npz is the RealSense's
+# factory calibration at 1920x1080 (needs USB 3); calibration.npz is ours from calibration_demo.py at 640x480
+CALIB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'calibration_1080p.npz')
+CAMERA_INDEX = 8      # /dev/videoN of the RealSense color stream; check with: ls -l /dev/v4l/by-id/
+TAG_SIZE = 0.015      # meters, edge of the black square of one tag
+FLIP_180 = True       # the camera is mounted upside down
+ARROW_LENGTH = 0.03   # meters, length of the normal arrow drawn on the image
+SHOW_WINDOW = True    # also show the annotated feed in a popup window
 
 
 class log():
@@ -53,44 +71,159 @@ class vision_node(Node):
     def __init__(self):
         super().__init__('vision_node')
 
-        #create list of logs in and out of structure
-        numlogs = 10
+        #one log object per log in log_database.py, log number n is at index n-1
         self.log_list = []
-        for i in range(numlogs):
+        for i in range(max(log_dict)):
             self.log_list.append(log((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
 
         # camera matrix and distortion coefficients from calibration.npz
         calib = np.load(CALIB_PATH)
         self.mtx = calib['mtx']
         self.dist = calib['dist']
-        self.calib_size = (int(calib['width']), int(calib['height']))
+        w, h = int(calib['width']), int(calib['height'])
+        self.frame_size = np.array([w - 1, h - 1])
+
+        # fx, fy, cx, cy for drawing 3D points onto the image.
+        # rotating the image 180 degrees moves the image center to (w-1-cx, h-1-cy)
+        fx, fy, cx, cy = self.mtx[0, 0], self.mtx[1, 1], self.mtx[0, 2], self.mtx[1, 2]
+        if FLIP_180:
+            cx, cy = (w - 1) - cx, (h - 1) - cy
+        self.camera_params = (fx, fy, cx, cy)
+
+        self.detector = Detector(families='tag36h11', quad_decimate=1.0, nthreads=4)  # 4 cores, ~2x faster at 1080p
+        self.draw_scale = w / 640  # make text and lines bigger on bigger frames
+        # corners of one tag in its own frame (x right, y up, z out of the tag face)
+        s = TAG_SIZE / 2
+        self.tag_corners_3d = np.array([[-s, s, 0], [s, s, 0], [s, -s, 0], [-s, -s, 0]], dtype=np.float32)
 
         # open the camera at the resolution it was calibrated at
         self.cap = cv.VideoCapture(CAMERA_INDEX, cv.CAP_V4L2)
-        self.cap.set(cv.CAP_PROP_FRAME_WIDTH, self.calib_size[0])
-        self.cap.set(cv.CAP_PROP_FRAME_HEIGHT, self.calib_size[1])
+        self.cap.set(cv.CAP_PROP_FRAME_WIDTH, w)
+        self.cap.set(cv.CAP_PROP_FRAME_HEIGHT, h)
+        self.cap.set(cv.CAP_PROP_BUFFERSIZE, 1)  # always read the newest frame, not an old queued one
         if not self.cap.isOpened():
             self.get_logger().warn(f'could not open /dev/video{CAMERA_INDEX}, publishing logs without a camera')
-        self.frame = None  # latest undistorted camera frame
+        elif int(self.cap.get(cv.CAP_PROP_FRAME_WIDTH)) != w:
+            self.get_logger().warn(f'camera gave {int(self.cap.get(cv.CAP_PROP_FRAME_WIDTH))}px wide frames, not {w}: '
+                                   'positions will be wrong (is the camera on USB 3?)')
 
+        self.bridge = CvBridge()
         self.logs_pub = self.create_publisher(Float32MultiArray, 'logs', 10)
-        self.create_timer(0.1, self.run_loop)
-        self.get_logger().info('Vision node started')
+        self.image_pub = self.create_publisher(Image, 'vision/image_annotated', 10)
+        self.create_timer(1.0 / 30.0, self.run_loop)  # as fast as the camera (30 fps) or the detector allows
+        if SHOW_WINDOW:
+            cv.namedWindow('vision_node', cv.WINDOW_NORMAL)  # resizable, 1080p is bigger than most screens
+            cv.resizeWindow('vision_node', 960, 540)
+        self.get_logger().info(f'Vision node started, tracking {len(log_dict)} logs')
 
     def read_frame(self):
-        """ Grab a frame from the camera and undistort it with the calibration,
+        """ Grab a frame from the camera and turn it right side up,
             returns None if there is no frame """
         if not self.cap.isOpened():
             return None
-        ok, raw = self.cap.read()
+        ok, frame = self.cap.read()
         if not ok:
             return None
-        return cv.undistort(raw, self.mtx, self.dist)
+        if FLIP_180:
+            frame = cv.rotate(frame, cv.ROTATE_180)
+        return frame
+
+    def tag_pose(self, corners):
+        """ Turn a tag's 4 pixel corners into its center (meters, camera frame) and the
+            unit normal out of its face, correcting for lens distortion """
+        corners = corners[[1, 0, 3, 2]]  # pupil_apriltags lists corners the other way round
+        if FLIP_180:
+            corners = self.frame_size - corners  # back to where they are on the upside-down sensor
+        # remove lens distortion: gives each corner as (x/z, y/z) in the sensor's frame
+        ideal = cv.undistortPoints(corners.reshape(-1, 1, 2), self.mtx, self.dist).reshape(-1, 2)
+        if FLIP_180:
+            ideal = -ideal  # rotate 180 degrees to match the right-side-up image
+        ok, rvec, tvec = cv.solvePnP(self.tag_corners_3d, ideal, np.eye(3), None,
+                                     flags=cv.SOLVEPNP_IPPE_SQUARE)
+        if not ok:
+            return None, None
+        R, _ = cv.Rodrigues(rvec)
+        return tvec.ravel(), R[:, 2]
+
+    def detect_tags(self, frame):
+        """ Return {tag_id: (center, normal, pixel_center, pixel_corners)} for every tag in
+            the frame. center is in meters in the camera frame and normal is a unit vector
+            pointing out of the front of the tag """
+        gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
+        tags = {}
+        for d in self.detector.detect(gray):
+            center, normal = self.tag_pose(d.corners)
+            if center is None:
+                continue
+            if np.dot(normal, center) > 0:
+                normal = -normal  # point it out of the tag face, toward the camera
+            tags[d.tag_id] = (center, normal, d.center, d.corners)
+        return tags
+
+    def update_logs(self, tags):
+        """ Update every log whose two tags are both visible, mark the rest not visible
+            (they keep their last known position) """
+        for log_num, (id_a, id_b) in log_dict.items():
+            l = self.log_list[log_num - 1]
+            if id_a not in tags or id_b not in tags:
+                l.visible = 0.0
+                continue
+            center_a, normal_a = tags[id_a][0], tags[id_a][1]
+            center_b, normal_b = tags[id_b][0], tags[id_b][1]
+            normal = (normal_a + normal_b) / np.linalg.norm(normal_a + normal_b)
+
+            l.p1 = tuple(center_a)
+            l.p2 = tuple(center_b)
+            l.vec = tuple(normal)
+            l.visible = 1.0
+            # TODO: decide when a log counts as in_structure
+
+    def project(self, point):
+        """ Turn a 3D point in the camera frame into a pixel (u, v) """
+        fx, fy, cx, cy = self.camera_params
+        return (int(fx * point[0] / point[2] + cx), int(fy * point[1] / point[2] + cy))
+
+    def draw(self, frame, tags):
+        """ Draw each tag's outline and id, and for each visible log a line between its
+            two tags, its midpoint and an arrow along its normal """
+        k = self.draw_scale
+        thick = max(1, round(2 * k))  # line thickness
+        for tag_id, (_, _, _, corners) in tags.items():
+            corners = corners.astype(int)
+            cv.polylines(frame, [corners], True, (0, 255, 0), thick)
+            cv.putText(frame, f'ID {tag_id}', (corners[:, 0].min(), corners[:, 1].min() - int(8 * k)),
+                       cv.FONT_HERSHEY_SIMPLEX, 0.5 * k, (0, 255, 0), max(1, round(k)), cv.LINE_AA)
+
+        for log_num, (id_a, id_b) in log_dict.items():
+            l = self.log_list[log_num - 1]
+            if not l.visible:
+                continue
+            midpoint = (np.array(l.p1) + np.array(l.p2)) / 2.0
+            arrow_tip = midpoint + ARROW_LENGTH * np.array(l.vec)
+            mid_px = self.project(midpoint)
+
+            cv.line(frame, self.project(l.p1), self.project(l.p2), (0, 200, 255), thick)
+            cv.arrowedLine(frame, mid_px, self.project(arrow_tip), (255, 0, 255), thick, tipLength=0.3)
+            cv.circle(frame, mid_px, int(5 * k), (0, 0, 255), -1)
+            cv.putText(frame, f'log {log_num} {np.linalg.norm(midpoint):.2f}m',
+                       (mid_px[0] - int(40 * k), mid_px[1] + int(30 * k)), cv.FONT_HERSHEY_SIMPLEX,
+                       0.5 * k, (0, 0, 255), max(1, round(k)), cv.LINE_AA)
 
     def run_loop(self):
-        """ Read the camera, then publish the current list of logs every timestep """
-        self.frame = self.read_frame()
-        # TODO: find the logs in self.frame and update self.log_list
+        """ Find the logs in the latest camera frame, then publish them every timestep """
+        frame = self.read_frame()
+        if frame is None:
+            for l in self.log_list:
+                l.visible = 0.0
+        else:
+            tags = self.detect_tags(frame)
+            self.update_logs(tags)
+            self.draw(frame, tags)
+            if self.image_pub.get_subscription_count() > 0:  # a 1080p image is 6 MB, only send it if someone listens
+                self.image_pub.publish(self.bridge.cv2_to_imgmsg(frame, encoding='bgr8'))
+            if SHOW_WINDOW:
+                cv.imshow('vision_node', frame)
+                cv.waitKey(1)  # lets the window redraw
 
         msg = Float32MultiArray()
         for l in self.log_list:
@@ -101,9 +234,13 @@ class vision_node(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = vision_node()
-    rclpy.spin(node)
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):  # Ctrl+C
+        pass
     node.cap.release()
-    rclpy.shutdown()
+    cv.destroyAllWindows()
+    rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

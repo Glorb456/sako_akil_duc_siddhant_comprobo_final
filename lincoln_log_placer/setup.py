@@ -6,6 +6,8 @@ setup(
     name=package_name,
     version='0.0.0',
     packages=find_packages(exclude=['test']),
+    # install the calibration files next to the scripts so vision_node can load them from its own folder
+    package_data={package_name: ['calibration.npz', 'calibration_1080p.npz']},
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
@@ -26,7 +28,7 @@ setup(
         'console_scripts': [
             'lincoln_log_orchestrator_node = lincoln_log_placer.lincoln_log_orchestrator_node:main',
             'apriltag_viewer = lincoln_log_placer.apriltag_viewer:main',
-            'log_pose_node = lincoln_log_placer.log_pose_node:main',
+            'vision_node = lincoln_log_placer.vision_node:main',
         ],
     },
 )
