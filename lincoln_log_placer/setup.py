@@ -27,7 +27,6 @@ setup(
     entry_points={
         'console_scripts': [
             'lincoln_log_orchestrator_node = lincoln_log_placer.lincoln_log_orchestrator_node:main',
-            'apriltag_viewer = lincoln_log_placer.apriltag_viewer:main',
             'vision_node = lincoln_log_placer.vision_node:main',
         ],
     },

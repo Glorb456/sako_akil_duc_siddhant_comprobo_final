@@ -48,6 +48,8 @@ class log():
         self.vec = vec  # (x, y, z) direction of the log
         self.in_structure = in_structure  # 1.0 if the log is part of the structure, else 0.0
         self.visible = visible            # 1.0 if the camera currently sees the log, else 0.0
+        self.log_id = 0
+        #TODO send the log's ID as well
 
     def to_list(self):
         """ Flatten the log into

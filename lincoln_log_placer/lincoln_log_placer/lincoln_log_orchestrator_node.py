@@ -14,6 +14,7 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32MultiArray
 from widowx_envs.widowx_env_service import WidowXClient, WidowXConfigs, WidowXStatus
+from vision_node import log
 
 from lincoln_log_placer.vision_node import logs_from_msg
 
@@ -31,6 +32,18 @@ class lincoln_log_orchestrator_node(Node):
 
         self.arm = None
         self.arm_ready = self.start_arm()
+
+        self.state = 0
+        # 0: Searching for log
+        # 1: Picking up log
+        # 2: Moving towards log
+        # 3: Placing log on structure 
+        # 4: Resetting 
+
+        self.log_list = []
+        #informs next log and 
+
+
 
         self.create_subscription(Float32MultiArray, 'logs', self.process_logs, 10)
         self.get_logger().info('Orchestrator started')
@@ -81,7 +94,29 @@ class lincoln_log_orchestrator_node(Node):
         """ Unpack the 'logs' message into a list of log objects """
         self.log_list = logs_from_msg(msg)
 
-    #cannot currently pronate (twist arm on radial axis)
+    def camera_to_arm(self, msg):
+        pass
+        #TODO
+
+    def next_log_pickup(self, msg):
+        #determines the next log's id 
+        pass
+
+    def next_log_place(self, msg):
+        # determines the coordinates in robot frame for where log needs to go
+        pass 
+
+    def log_to_robot_location(self, msg):
+        pass
+
+    def rebuild_log_object(self, msg):
+        pass
+
+    def move_arm_to_position(self, x, y, zmsg):
+        pass
+
+    
+
 
 
 def main(args=None):
