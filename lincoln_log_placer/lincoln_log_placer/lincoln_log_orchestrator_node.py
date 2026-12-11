@@ -149,7 +149,7 @@ class lincoln_log_orchestrator_node(Node):
         #takes a log in robot arm frame and returns the (x y z yaw) the gripper needs to grab it: center is the midpoint of the two tags moved down by the log radius along vec, yaw is perpendicular to the log so the gripper closes across it
         pass
 
-    def move_arm_to_position(self, x, y, msg):
+    def move_arm_to_position(self, x, y, msg): #Duc
         # based on the position of log given by next_log_pickup, move and orient the endifector to x, y, z and yaw of log
         pass
         #TODO
