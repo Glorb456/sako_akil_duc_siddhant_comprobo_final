@@ -72,9 +72,8 @@ class lincoln_log_orchestrator_node(Node):
             self.next_log = self.next_log_pickup()
             if self.next_log is not None:
                 self.state = PICK_UP_LOG
-
         elif self.state == PICK_UP_LOG:
-            # robot frame log location -> calculate robot pickup location -> execute pickup -> neutral pos
+            #
             robot_log = self.log_to_robot_location(self.last_seen_logs[self.next_log])
             grasp_pose = self.compute_grasp_pose(robot_log)
             if grasp_pose is None:
@@ -84,7 +83,7 @@ class lincoln_log_orchestrator_node(Node):
                 )
                 self.state = LOOK_FOR_LOG
                 return
-            self.pick_up_log(grasp_pose)
+            self.move_arm_to_position(*grasp_pose)
             self.go_to_neutral()
             self.state = PLACE_LOG
 
@@ -186,10 +185,9 @@ class lincoln_log_orchestrator_node(Node):
         # returns self.arm.get_observation returns (x y x roll pitch yaw gripper) or None
         pass
 
-    def move_arm_to_position(self, x, y, z, yaw):  # Duc
+    def move_arm_to_position(self, x, y, z, roll=0, pitch=0, yaw=0):  # Duc
         # move and orient the end effector to x, y, z and yaw in robot arm frame
-        pass
-        # TODO
+        self.arm.move(np.array([x, y, z, roll, pitch, yaw]), blocking=True)
 
     def calibrate_camera_to_arm(self):  # Sako
         # arm to camera calibration: finds the rotation R and translation t from camera frame to robot arm frame
@@ -220,7 +218,7 @@ class lincoln_log_orchestrator_node(Node):
         # TODO
 
     def compute_grasp_pose(self, robot_log):  # Akil
-        # calculate robot pickup location: takes a log in robot arm frame and returns the (x y z yaw) the gripper needs to grab it: center is the midpoint of the two tags moved down by the log radius along vec, yaw is perpendicular to the log so the gripper closes across it
+        # calculate robot pickup location: takes a log in robot arm frame and returns the (x y z roll pitch yaw) the gripper needs to grab it: center is the midpoint of the two tags moved down by the log radius along vec, yaw is perpendicular to the log so the gripper closes across it
         pass
 
     def next_log_place(self):  # Akil
