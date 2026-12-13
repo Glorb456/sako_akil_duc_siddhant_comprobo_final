@@ -8,6 +8,7 @@
 #   (`widowx_env_service --server`, port 5556) with WidowXClient, the same way teleop.py does.
 #   See bridge_data_robot-main/STARTUP.md for starting the container and server.
 
+from copy import copy
 import socket
 from time import sleep
 import numpy as np
@@ -194,17 +195,22 @@ class lincoln_log_orchestrator_node(Node):
         pass
 
     def store_log_positions(self, logs): #Siddhant
-        #stores log positions last seen: for every log with visible == 1.0, saves a copy in self.last_seen_logs[log number]
-        #(log number n is logs[n-1]) so logs that go out of view (e.g. behind the arm) can still be picked up.
-        #keeps in_structure from the stored copy, the vision node doesn't know it yet
-        pass
-        #TODO
+        for log_id, observed_log in enumerate(logs, start=1):
+            if observed_log.visible != 1.0:
+                continue
+            stored_log = copy(observed_log)
+            previous_log = self.last_seen_logs.get(log_id)
+            if previous_log is not None:
+                stored_log.in_structure = previous_log.in_structure
+            self.last_seen_logs[log_id] = stored_log
 
     def next_log_pickup(self): #Siddhant
-        #next log: picks the id of the next log to pick up from self.last_seen_logs (not in_structure,
-        #and the right kind of log for self.curr_layer and self.next_avail_struct_pos), returns None if there isn't one
-        pass
-        #TODO
+        baseplate_ids = (1, 2)
+        needs_baseplate = self.curr_layer == 0 and self.next_avail_struct_pos < 2
+        for log_id, seen_log in self.last_seen_logs.items():
+            if not seen_log.in_structure and (log_id in baseplate_ids) == needs_baseplate:
+                return log_id
+        return None
 
     def compute_grasp_pose(self, robot_log): #Akil
         #calculate robot pickup location: takes a log in robot arm frame and returns the (x y z yaw) the gripper needs to grab it: center is the midpoint of the two tags moved down by the log radius along vec, yaw is perpendicular to the log so the gripper closes across it
