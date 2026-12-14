@@ -40,6 +40,12 @@ FLIP_180 = True       # the camera is mounted upside down
 ARROW_LENGTH = 0.03   # meters, length of the normal arrow drawn on the image
 SHOW_WINDOW = True    # also show the annotated feed in a popup window
 
+ROBOT_FRAME_TAG_ID = 52 # id of robot tag (to find robot frame) assumed to be oriented in same x,y orientation as the arm
+TAG_OFF_X = .2 # meters the tag is offset in x direction from robot's true origin
+TAG_OFF_Y = .2 # in y direction
+TAG_OFF_Z = .2 # vertically
+
+
 
 class log():
     def __init__(self, p1, p2, vec, in_structure=0.0, visible=0.0):
@@ -98,6 +104,10 @@ class vision_node(Node):
         s = TAG_SIZE / 2
         self.tag_corners_3d = np.array([[-s, s, 0], [s, s, 0], [s, -s, 0], [-s, -s, 0]], dtype=np.float32)
 
+        # transformation info for camera to robot arm
+        self.pos_origin = None
+        self.r_mat_origin = None
+        
         # open the camera at the resolution it was calibrated at
         self.cap = cv.VideoCapture(CAMERA_INDEX, cv.CAP_V4L2)
         self.cap.set(cv.CAP_PROP_FRAME_WIDTH, w)
@@ -145,7 +155,9 @@ class vision_node(Node):
         if not ok:
             return None, None
         R, _ = cv.Rodrigues(rvec)
-        return tvec.ravel(), R[:, 2]
+        return tvec.ravel(), R # returns the position of the tag and the rotation matrix for orientation (will use only z-axis except for robot frame tag)
+
+    # so i this currently returns the position in the camera frame and now I need to transform that into the frame of a specific tag, including the poses
 
     def detect_tags(self, frame):
         """ Return {tag_id: (center, normal, pixel_center, pixel_corners)} for every tag in
@@ -153,14 +165,36 @@ class vision_node(Node):
             pointing out of the front of the tag """
         gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
         tags = {}
+        self.pos_origin = None
+        self.r_mat_origin = None
         for d in self.detector.detect(gray):
-            center, normal = self.tag_pose(d.corners)
+            center, r_mat = self.tag_pose(d.corners)
             if center is None:
                 continue
+            if d.tag_id == ROBOT_FRAME_TAG_ID:
+                self.pos_origin, self.r_mat_origin = center, r_mat
+                # self.get_logger().info('Robot Tag Found') # can find the correct robot tag
+                continue
+            normal = r_mat[:,2] # extract the normal orientation of the tag (its z-axis in camera's reference frame)
             if np.dot(normal, center) > 0:
-                normal = -normal  # point it out of the tag face, toward the camera
-            tags[d.tag_id] = (center, normal, d.center, d.corners)
-        return tags
+                normal = -normal  # point it out of the tag face, toward the camera if currently facing away
+            tags[d.tag_id] = [center, normal, d.center, d.corners] # list of the position (m), orientation (unitless), and center and corners in pixels
+
+            # self.get_logger().info(f'num items for each tags detected {[len(sublist) for sublist in tags.values()]}') # recognizes tag
+
+        # NOTE: moved transformation to draw function
+        # # translate the tags to robot frame and rotate them to obtain tag positions in the robot frame
+        # if self.pos_origin is not None:
+        #     for id, tag in tags.items():
+        #         tags[id][0] = (r_mat_origin.T @ (tag[0]-pos_origin)).T # - np.array([TAG_OFF_X, TAG_OFF_Y, TAG_OFF_Z]).T).T # subtract the position of the origin in the cam frame and operate 
+        #         # self.get_logger().info('Frame Changed') # recognizes tag
+        #         #on the tag position with inverse rot_matrix for the robot tag
+        
+        # self.get_logger().info(f'num items for each tag detected tags after frame change {[len(sublist) for sublist in tags.values()]}')
+
+        # tag orientations are largely useless, all are expected to point upwards
+
+        return tags # TODO account for when the robot tag is not detected
 
     def update_logs(self, tags):
         """ Update every log whose two tags are both visible, mark the rest not visible
@@ -174,9 +208,14 @@ class vision_node(Node):
             center_b, normal_b = tags[id_b][0], tags[id_b][1]
             normal = (normal_a + normal_b) / np.linalg.norm(normal_a + normal_b)
 
+            # NOTE: rotation of the log (parallel line) is what's needed for end affector orientation, not the direction the tag faces
+            log_vec = center_a - center_b # vector between the two points of the log, if the arm faces the same direction and is in correct position then it can pick up log
+            # log_angle = np.arctan(log_vec) # obtain log angle, but quadrant is irrelevent 
+
             l.p1 = tuple(center_a)
             l.p2 = tuple(center_b)
-            l.vec = tuple(normal)
+            # l.vec = tuple(normal) # this should be replaces with log_dif
+            l.vec = tuple(log_vec) # store the heading vector of the log
             l.visible = 1.0
             # TODO: decide when a log counts as in_structure
 
@@ -201,15 +240,30 @@ class vision_node(Node):
             if not l.visible:
                 continue
             midpoint = (np.array(l.p1) + np.array(l.p2)) / 2.0
+
+
             arrow_tip = midpoint + ARROW_LENGTH * np.array(l.vec)
+            # self.get_logger().info(f'Midpoint in rob frame {midpoint}') # NOTE: testing
             mid_px = self.project(midpoint)
+
+            # find the actual position of the midpoint in the robot frame if the robot tag is in view
+            midpoint_rob_frame = midpoint
+            if self.pos_origin is not None:
+                midpoint_rob_frame = self.calibrate_camera_to_arm(midpoint)
+                self.get_logger().info(f'log {log_num} midpoint {midpoint}') # NOTE: testing
+
+
 
             cv.line(frame, self.project(l.p1), self.project(l.p2), (0, 200, 255), thick)
             cv.arrowedLine(frame, mid_px, self.project(arrow_tip), (255, 0, 255), thick, tipLength=0.3)
             cv.circle(frame, mid_px, int(5 * k), (0, 0, 255), -1)
-            cv.putText(frame, f'log {log_num} {np.linalg.norm(midpoint):.2f}m',
+            cv.putText(frame, f'log {log_num}, robot position: {midpoint_rob_frame}', # {np.linalg.norm(midpoint):.2f}m', # magnitude of orientation vector doesn't matter
                        (mid_px[0] - int(40 * k), mid_px[1] + int(30 * k)), cv.FONT_HERSHEY_SIMPLEX,
                        0.5 * k, (0, 0, 255), max(1, round(k)), cv.LINE_AA)
+
+    def calibrate_camera_to_arm(self, cam_midpoint):
+        """translate the logs midpoint to robot frame to obtain tag positions in the robot frame"""
+        return (self.r_mat_origin.T @ (cam_midpoint-self.pos_origin)).T # - np.array([TAG_OFF_X, TAG_OFF_Y, TAG_OFF_Z]).T).T # subtract the position of the origin in the cam frame and operate 
 
     def run_loop(self):
         """ Find the logs in the latest camera frame, then publish them every timestep """
@@ -229,8 +283,8 @@ class vision_node(Node):
 
         msg = Float32MultiArray()
         for l in self.log_list:
-            msg.data.extend(l.to_list())
-        self.logs_pub.publish(msg)
+            msg.data.extend(l.to_list()) # package the log data for publishing
+        self.logs_pub.publish(msg) # publish the log data in a ragged array
 
 
 def main(args=None):
