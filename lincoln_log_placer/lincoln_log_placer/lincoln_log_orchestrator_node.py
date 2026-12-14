@@ -73,7 +73,8 @@ class lincoln_log_orchestrator_node(Node):
             if self.next_log is not None:
                 self.state = PICK_UP_LOG
         elif self.state == PICK_UP_LOG:
-            #
+            # code for moving arm and picking log up
+            self.set_gripper(1.0)  # open gripper
             robot_log = self.log_to_robot_location(self.last_seen_logs[self.next_log])
             grasp_pose = self.compute_grasp_pose(robot_log)
             if grasp_pose is None:
@@ -83,8 +84,19 @@ class lincoln_log_orchestrator_node(Node):
                 )
                 self.state = LOOK_FOR_LOG
                 return
-            self.move_arm_to_position(*grasp_pose)
+            # Getting values from grasp
+            x = grasp_pose[0]
+            y = grasp_pose[1]
+            z = grasp_pose[2]
+            yaw = grasp_pose[3]
+
+            # move to above the log, lower onto it, close gripper, go to neutral
+            self.move_arm_to_position(x, y, z + 0.04, 0, 0, yaw)  # move above log
+            self.move_arm_to_position(x, y, z + 0.01, 0, 0, yaw)  # lower onto log
+            self.set_gripper(0.0)  # close gripper
             self.go_to_neutral()
+
+            # Switching to next state
             self.state = PLACE_LOG
 
         elif self.state == PLACE_LOG:
