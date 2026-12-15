@@ -216,9 +216,12 @@
         Overview
       </h2>
       <p>
-        We plan to use the WidowX arm by Trossen Robotics as well as machine vision strategies to localize our robot in
-        3d space. We will then use the arm to pick up and place Lincoln Logs to build a small tower, and then finally
-        place the roof on top.
+        Our final project has a simple goal: stack Lincoln Logs using the WidowX robot arm
+        using machine vision. At a high level, our program functions as a Finite State Machine, cycling between looking
+        for logs using the camera, picking up a certain log, and placing the log on the structure. We used the
+        WidowX arm by Trossen Robotics as well as machine vision strategies to localize our robot in
+        and all relevant Lincoln Logs in a 3D space, then using the arm to autonomously build simple house structures as
+        described below.
       </p>
       <img alt="WidowX arm" src="arm.png">
       <p>
@@ -283,42 +286,6 @@
         Using ID information we can differentiate different logs including those already stacked on the cabin.
         In additional to log positional information, this is critical for choosing the appropriate logs to manipulate.
       </p>
-      <h3>
-        MVP and Stretch Goal Update
-      </h3>
-      <p>
-        Our minimum viable product is to have the arm autonomously pick up Lincoln Logs
-        from a set of predetermined, hardcoded coordinates and stack two layers, ensuring
-        that both stacking directions work correctly.
-        This gives us a working, demonstrable system that may physically build the cabin.
-        Since we have successfully mapped the lincoln logs relative to the camera we are
-        confident that we will be able to acheive our stretch goal as well: full reliance on computer vision.
-        We will generate and send movements for the arm using april tags and CV. Then, using the pose of visible lincoln
-        logs
-        and the internal inverse kinematics of the arm, we aim to fully autonomously
-        build at least a 2 layer cabin.
-      </p>
-      <h3>
-        Computational and Hardware Setup
-      </h3>
-      <p>
-        We are building on the
-        <a href="https://github.com/rail-berkeley/bridge_data_robot">
-          bridge_data_robot
-        </a>
-        repository to interface with the WidowX arm. We are also looking at the official documentation from trossen
-        robotics which has MoveIt
-        packages in built into this. However, this is written for ROS 1.
-        We are currently working on getting the right version of the repo for the jazzy distro.
-        If this seems to yeild no result, we will utilize the packages from the rail-berkeley repo to control the arm
-        autonomously and portray it in gazebo.
-        To determine the location of the
-        logs we first using an open CV implementation of april tag detection and then solve
-        for the pose of each tag using the open CV solvePnP
-        function, the pixel locations of the tags, and the known dimensions of each tag.
-        Finally we take the midpoint of specific pairs of april tags to determine the pose
-        of each log, then translating to the camera frame and finally the global or WidowX arm frame.
-      </p>
 
       <section id="team">
         <h2>
@@ -345,9 +312,7 @@
       Final Integration and Outcomes
     </h2>
     <p>
-      Our final project has a simple goal: Stack Lincoln logs using the WidowX robot arm
-      using machine vision. At a high level, our program functions as a Finite State Machine, cycling between looking
-      for logs using the camera, picking up a certain log, and placing the log on the structure. We decided on a two
+      For our final integration we decided on a dual
       node setup, where one node computes the log positions in 3d space and converts from camera to robot frame of
       reference, and then publishes that data to a log positions topic. From there, the other node uses these
       positions to move the arm to that position (plus an offset so it hovers above the log instead of going inside
