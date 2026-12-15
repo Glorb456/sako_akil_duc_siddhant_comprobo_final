@@ -467,12 +467,9 @@ class lincoln_log_orchestrator_node(Node):
             xy = s["ends"][pos]
             yaw += np.pi / 2
             perpendicular = True
-        yaw = (
-            yaw + np.pi / 2
-        ) % np.pi - np.pi / 2  # a log looks the same both ways round: keep yaw in [-90, 90) deg
-        # baseplates are course 0, the logs across them course 1, the next parallel pair course 2, ...
-        # course 1 sits BASE_STEP higher than a log on the table, each course after that STACK_STEP higher.
-        # Same gripper-to-log height as the pickup, so the log is held the same way it was picked up
+        yaw = (yaw + np.pi / 2) % np.pi - np.pi / 2
+
+        # compute the z height for this course: each course is 2 logs high, so course = 2 * layer + (0 or 1)
         course = 2 * self.curr_layer + (1 if perpendicular else 0)
         z = GROUND_Z + GRASP_HEIGHT + BASE_STEP + (course - 1) * STACK_STEP
         self.get_logger().info(
