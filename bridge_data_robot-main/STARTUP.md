@@ -14,13 +14,16 @@ cd ~/ros2_ws/src/sako_akil_duc_siddhant_comprobo_final/bridge_data_robot-main
 Starts ROS, the arm driver and the camera node. Leave it running.
 
 ```bash
-REALSENSE_SERIAL=943222071518 USB_CONNECTOR_CHART=$(pwd)/usb_connector_chart.yml docker compose up robonet
+REALSENSE_SERIAL=000000000000 USB_CONNECTOR_CHART=$(pwd)/usb_connector_chart.yml docker compose up robonet
 ```
 
 Wait for `Interbotix 'xs_sdk' node is up!` before going on.
 
-If a `.env` file containing `REALSENSE_SERIAL=943222071518` exists in this folder, the
-`REALSENSE_SERIAL=...` part can be left off.
+`REALSENSE_SERIAL=000000000000` matches no camera, so the container leaves the RealSense free for
+`vision_node` on the host (only one program can stream it). The container then logs `...is NOT found`
+for the camera; that's expected. If a `.env` file containing `REALSENSE_SERIAL=000000000000` exists
+in this folder, the `REALSENSE_SERIAL=...` part can be left off. Use the real serial (`943222071518`)
+only if something inside the container needs the camera.
 
 ### Terminal 2: robot server
 

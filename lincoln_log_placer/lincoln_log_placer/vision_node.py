@@ -45,14 +45,17 @@ ROBOT_FRAME_TAG_ID = 52 # id of robot tag (to find robot frame) assumed to be or
 # TODO measure: where the robot tag's center is in the robot frame (x forward, y left, z up, origin on the
 # waist axis at the bottom of the arm's base). The tag's x axis must point robot-forward and its y axis robot-left
 # measured 2026-12-14 by touching the gripper tip to the tag's center and reading the arm's position
-TAG_OFF_X = .098 # meters the tag is offset in x direction from robot's true origin
-TAG_OFF_Y = -.0435 # in y direction
+TAG_OFF_X = .095 # meters the tag is offset in x direction from robot's true origin
+TAG_OFF_Y = -.043 # in y direction
 TAG_OFF_Z = .017 # vertically
-# the robot tag is turned relative to the arm: its x axis points robot -y (right) and its y axis robot +x
-# (forward). This rotates tag-frame coordinates into robot axes (radians, about the vertical axis).
+# how the robot tag is turned relative to the arm: rotates tag-frame coordinates into robot axes
+# (radians, about the vertical axis). 0 means the tag's x axis points robot-forward and its y axis robot-left.
 # The window draws the resulting robot axes on the tag: red must point forward along the arm, green
-# to the arm's left. If they don't, try np.pi / 2, np.pi or 0
-ROBOT_TAG_YAW = -np.pi / 2
+# to the arm's left. If they don't, change this by np.pi / 2: each +np.pi / 2 turns the drawn arrows 90 deg
+# clockwise (as seen in the window).
+# 2026-12-14: the tag was moved and turned; with -np.pi / 2 red pointed to the arm's left, so now 0.
+# Whenever the tag moves, also re-measure TAG_OFF_X/Y/Z above
+ROBOT_TAG_YAW = 0.0
 
 
 def rot_z(angle):

@@ -22,14 +22,23 @@ from lincoln_log_placer.vision_node import log, logs_from_msg
 ARM_IP = "localhost"  # IP of the computer running the robonet container
 ARM_PORT = 5556
 TARGET_HEIGHT = (
-    2  # number of layers to build before it is done  #TODO pick the real height
+    4  # number of layers to build before it is done  #TODO pick the real height
 )
 GRIPPER_DOWN = np.pi / 2  # pitch for move(): its roll/pitch/yaw are absolute, and pitch pi/2 points the gripper down
-LOG_RADIUS = 0.01  # TODO measure: meters from the tags on top of a log down to its center
 BASEPLATE_IDS = (1, 2)  # baseplate logs: never picked up, they define where the structure is
-STACK_STEP = LOG_RADIUS  # TODO measure: how much higher each course sits than the one below it
-#   (notched logs that cross each other rise by about half a log diameter per course)
-DROP_HEIGHT = 0.005  # meters: let go of the log this much higher than where it should end up
+BASEPLATE_MAX_STAGGER = 0.03  # meters: baseplates further apart than this along their length aren't side by side
+BASEPLATE_MAX_ANGLE = 15  # degrees: baseplates further than this from parallel aren't believed
+
+# Heights (meters, arm frame). Vision's z is too noisy (+-2 cm) for a log this small, so it is not used:
+# every z the arm goes to is GROUND_Z plus fixed steps. Vision is only used for x, y and yaw.
+GROUND_Z = -0.014  # the z the arm reports with its fingertips touching the table, measured 2026-12-14 with teleop
+#   (RUNNING.md section 6). If the gripper hits the table, the motors' sag needs adding: see the check there
+GRASP_HEIGHT = 0.005  # TODO tune: how far above GROUND_Z the gripper closes on a log lying on the table
+BASE_STEP = .0081  # a log on the first course (across the baseplates) sits this much higher than a log on the table
+STACK_STEP = .009  # each course after that sits this much higher than the one below it
+DROP_HEIGHT = 0.005  # let go of the log this much higher than where it should end up
+APPROACH_HEIGHT = 0.04  # go to this far above the pickup/place height first, then straight down
+REACH_TOLERANCE = 0.03  # a move that ends further than this from its target failed (usually "no IK solution")
 
 # FSM states
 LOOK_FOR_LOG = 0  # wait until there is a log to pick up
@@ -44,12 +53,20 @@ class lincoln_log_orchestrator_node(Node):
 
     def __init__(self):
         super().__init__("lincoln_log_orchestrator_node")
+        if GROUND_Z is None:  # stop before the arm moves: without it every pickup/place height is a guess
+            raise RuntimeError("GROUND_Z is not set: measure it (RUNNING.md section 6) and set it at the "
+                               "top of lincoln_log_orchestrator_node.py")
+        self.get_logger().info(
+            f"heights: ground {GROUND_Z:.4f}, pickup {GROUND_Z + GRASP_HEIGHT:.4f}, "
+            f"first course {GROUND_Z + GRASP_HEIGHT + BASE_STEP:.4f}, +{STACK_STEP} per course after that"
+        )
 
         self.log_list = []  # latest list of log objects from vision_node (camera frame)
         self.last_seen_logs = (
             {}
         )  # log number -> log where it was last seen (camera frame)
         self.next_log = None  # number of the log being picked up and placed
+        self.unreachable_logs = set()  # logs the arm couldn't get to: not tried again
         self.gripper_open = 1.0  # 1.0 is open, 0.0 is closed
 
         self.arm = None
@@ -120,11 +137,20 @@ class lincoln_log_orchestrator_node(Node):
                 f"yaw={np.degrees(yaw):.0f}deg"
             )
 
-            # move to above the log, lower onto it, close gripper, go to neutral
+            # move to above the log, lower onto it, close gripper, go to neutral.
+            # If the arm can't get there, don't close the gripper in mid-air: skip this log
             self.get_logger().info("[PICK_UP_LOG] moving above log")
-            self.move_arm_to_position(x, y, z + 0.04, 0, GRIPPER_DOWN, yaw)  # move above log
-            self.get_logger().info("[PICK_UP_LOG] lowering onto log")
-            self.move_arm_to_position(x, y, z + 0.01, 0, GRIPPER_DOWN, yaw)  # lower onto log
+            reached = self.move_arm_to_position(x, y, z + APPROACH_HEIGHT, 0, GRIPPER_DOWN, yaw)  # move above log
+            if reached:
+                self.get_logger().info("[PICK_UP_LOG] lowering onto log")
+                reached = self.move_arm_to_position(x, y, z, 0, GRIPPER_DOWN, yaw)  # lower onto log
+            if not reached:
+                self.get_logger().error(
+                    f"[PICK_UP_LOG] arm couldn't reach log {self.next_log}, skipping it from now on")
+                self.unreachable_logs.add(self.next_log)
+                self.go_to_neutral()
+                self.set_state(LOOK_FOR_LOG)
+                return
             self.get_logger().info("[PICK_UP_LOG] closing gripper")
             self.set_gripper(0.0)  # close gripper
             self.get_logger().info("[PICK_UP_LOG] going to neutral")
@@ -141,7 +167,13 @@ class lincoln_log_orchestrator_node(Node):
                     f"no place pose for log {self.next_log}", throttle_duration_sec=2.0
                 )
                 return
-            self.place_log(place_pose)
+            if not self.place_log(place_pose):
+                # couldn't get to the spot: keep holding the log and stop, rather than drop it somewhere wrong
+                self.get_logger().error(
+                    f"[PLACE_LOG] arm couldn't reach the spot for log {self.next_log}, stopping (log still held)")
+                self.go_to_neutral()
+                self.set_state(DONE)
+                return
             self.go_to_neutral()
 
             # the log is in the structure now, move on to the next spot
@@ -237,21 +269,37 @@ class lincoln_log_orchestrator_node(Node):
         return None if obs is None else obs["state"]
 
     def move_arm_to_position(self, x, y, z, roll=0, pitch=0, yaw=0):  # Duc
-        # move and orient the end effector to x, y, z and yaw in robot arm frame
+        # move and orient the end effector to x, y, z and yaw in robot arm frame.
+        # Returns True if the arm got there (or there is no arm), False if it didn't
         if not self.arm_ready:
-            return
+            return True
+        if z < GROUND_Z:  # GROUND_Z is the floor: never send the gripper below the table
+            self.get_logger().warn(f"move target z={z:.3f} is below GROUND_Z={GROUND_Z:.3f}, using GROUND_Z")
+            z = GROUND_Z
+        if pitch == GRIPPER_DOWN:
+            yaw = self.least_twist_yaw(x, y, yaw)
         self.arm.move(np.array([x, y, z, roll, pitch, yaw]), blocking=True)
         self.wait_for_arm()  # move() gives up after 0.8 s while the arm is still moving
         # the server silently skips poses it can't reach ("no IK solution found"), so check where the arm ended up
         pose = self.get_arm_pose()
-        if pose is not None:
-            error = np.linalg.norm(np.array(pose[:3]) - np.array([x, y, z]))
-            msg = (f"move target ({x:.3f}, {y:.3f}, {z:.3f}), arm reached "
-                   f"({pose[0]:.3f}, {pose[1]:.3f}, {pose[2]:.3f}), off by {error * 100:.1f} cm")
-            if error > 0.02:
-                self.get_logger().warn(msg + ": pose probably out of reach")
-            else:
-                self.get_logger().info(msg)
+        if pose is None:
+            return True  # can't tell, assume it worked
+        error = np.linalg.norm(np.array(pose[:3]) - np.array([x, y, z]))
+        msg = (f"move target ({x:.3f}, {y:.3f}, {z:.3f}) yaw {np.degrees(yaw):.0f}deg, arm reached "
+               f"({pose[0]:.3f}, {pose[1]:.3f}, {pose[2]:.3f}), off by {error * 100:.1f} cm")
+        if error > REACH_TOLERANCE:
+            self.get_logger().warn(msg + ": didn't get there (Terminal 2 says if it was 'no IK solution')")
+            return False
+        self.get_logger().info(msg)
+        return True
+
+    def least_twist_yaw(self, x, y, yaw):
+        # a log looks the same turned 180 deg, so the gripper can grab it at yaw or yaw + 180 deg. Pick the one
+        # closest to the direction the arm points (waist angle): the wrist then turns less than 90 deg, which
+        # the arm's IK solves much more often
+        waist = np.arctan2(y, x)
+        twist = (yaw - waist + np.pi / 2) % np.pi - np.pi / 2  # wrist turn, in [-90, 90) deg
+        return waist + twist
 
     def calibrate_camera_to_arm(self):  # Sako
         # arm to camera calibration: finds the rotation R and translation t from camera frame to robot arm frame
@@ -282,27 +330,29 @@ class lincoln_log_orchestrator_node(Node):
         # returns the number of the next log to pick up, or None if there isn't one.
         # logs 1 and 2 are the baseplate logs: they stay where they are and are never picked up
         for log_id, seen_log in self.last_seen_logs.items():
-            if log_id in BASEPLATE_IDS:
+            if log_id in BASEPLATE_IDS or log_id in self.unreachable_logs:
                 continue
             if not seen_log.in_structure:
                 return log_id
         return None
 
     def compute_grasp_pose(self, robot_log):  # Akil
-        # calculate robot pickup location: takes a log in robot arm frame and returns the (x y z roll pitch yaw) the gripper needs to grab it: center is the midpoint of the two tags moved down by the log radius along vec, yaw is perpendicular to the log so the gripper closes across it
+        # calculate robot pickup location: takes a log in robot arm frame and returns the (x y z yaw) the gripper
+        # closes at to grab it: x, y is the midpoint of the two tags, z is the fixed table pickup height
+        # (the log lies on the table, vision's z is ignored), yaw makes the gripper close across the log
         mid = (np.array(robot_log.p1) + np.array(robot_log.p2)) / 2.0
         vec = np.array(robot_log.p1) - np.array(robot_log.p2)
         # with the gripper pointing down the fingers close along its y axis, so yaw = the log's heading
         # makes them close across the log. A log looks the same both ways round: keep yaw in [-90, 90) deg
         yaw = (np.arctan2(vec[1], vec[0]) + np.pi / 2) % np.pi - np.pi / 2
-        return (mid[0], mid[1], mid[2] - LOG_RADIUS, yaw)
+        return (mid[0], mid[1], GROUND_Z + GRASP_HEIGHT, yaw)
 
     def structure_frame(self):  # Akil
         # works out where the structure is from the two baseplate logs (robot frame), once, and remembers it:
         #   u      : unit vector along the baseplates (xy)
         #   lines  : {0: xy of baseplate 1's line, 1: xy of baseplate 2's line}   (parallel positions)
         #   ends   : {2: xy of the far end, 3: xy of the near end}                (perpendicular positions)
-        #   base_z : height of the baseplates' tags
+        # (no height: heights come from GROUND_Z, see next_log_place)
         # returns None until both baseplates have been seen
         if self.structure is not None:
             return self.structure
@@ -323,25 +373,39 @@ class lincoln_log_orchestrator_node(Node):
         w = np.array([-u[1], u[0]])  # across the baseplates
         center = (m1[:2] + m2[:2]) / 2.0
         half_span = abs(np.dot(m1[:2] - m2[:2], w)) / 2.0  # half the gap between the baseplates
+        # sanity check: the baseplates should be parallel and side by side (not shifted along their length).
+        # If not, vision has one of them wrong (or they really are misplaced): don't build on it, check again
+        # next loop with newer positions
+        stagger = abs(np.dot(m1[:2] - m2[:2], u))
+        angle = np.degrees(np.arccos(np.clip(abs(np.dot(d1, d2)) / (np.linalg.norm(d1) * np.linalg.norm(d2)), 0, 1)))
+        if stagger > BASEPLATE_MAX_STAGGER or angle > BASEPLATE_MAX_ANGLE:
+            self.get_logger().warn(
+                f"[PLACE_LOG] baseplates don't line up, not placing: baseplate {BASEPLATE_IDS[0]} at "
+                f"({m1[0]:.3f}, {m1[1]:.3f}), baseplate {BASEPLATE_IDS[1]} at ({m2[0]:.3f}, {m2[1]:.3f}), "
+                f"shifted {stagger * 100:.1f} cm along their length, {angle:.0f}deg from parallel",
+                throttle_duration_sec=2.0,
+            )
+            return None
         side1 = np.sign(np.dot(m1[:2] - center, w))  # which side of the center baseplate 1 is on
         far = np.sign(np.dot(center, u)) or 1.0  # +u points away from the robot (at 0, 0) if this is +1
         self.structure = {
             "u": u,
             "lines": {0: center + side1 * half_span * w, 1: center - side1 * half_span * w},
             "ends": {2: center + far * half_span * u, 3: center - far * half_span * u},
-            "base_z": (m1[2] + m2[2]) / 2.0,
         }
         self.get_logger().info(
             f"[PLACE_LOG] structure center ({center[0]:.3f}, {center[1]:.3f}), "
             f"baseplate yaw {np.degrees(np.arctan2(u[1], u[0])):.0f}deg, "
-            f"gap between baseplates {2 * half_span * 100:.1f} cm, baseplate tag height {self.structure['base_z']:.3f}"
+            f"gap between baseplates {2 * half_span * 100:.1f} cm, "
+            f"baseplate {BASEPLATE_IDS[0]} at ({m1[0]:.3f}, {m1[1]:.3f}), baseplate {BASEPLATE_IDS[1]} at "
+            f"({m2[0]:.3f}, {m2[1]:.3f}) (shifted {stagger * 100:.1f} cm, {angle:.0f}deg from parallel)"
         )
         return self.structure
 
     def next_log_place(self):  # Akil
         # robot frame placement loc: determines the coordinates in robot frame for where the log needs to go,
         # from self.next_avail_struct_pos and self.curr_layer.
-        # returns (x, y, z of the log's tags once placed, yaw of the log) or None
+        # returns (x, y, gripper z with the log resting in place, yaw of the log) or None
         s = self.structure_frame()
         if s is None:
             return None
@@ -355,26 +419,26 @@ class lincoln_log_orchestrator_node(Node):
             yaw += np.pi / 2
             perpendicular = True
         yaw = (yaw + np.pi / 2) % np.pi - np.pi / 2  # a log looks the same both ways round: keep yaw in [-90, 90) deg
-        # courses go up by one STACK_STEP each: baseplates are course 0, the logs across them course 1,
-        # the next parallel pair course 2, ...
+        # baseplates are course 0, the logs across them course 1, the next parallel pair course 2, ...
+        # course 1 sits BASE_STEP higher than a log on the table, each course after that STACK_STEP higher.
+        # Same gripper-to-log height as the pickup, so the log is held the same way it was picked up
         course = 2 * self.curr_layer + (1 if perpendicular else 0)
-        z = s["base_z"] + course * STACK_STEP
+        z = GROUND_Z + GRASP_HEIGHT + BASE_STEP + (course - 1) * STACK_STEP
         self.get_logger().info(
-            f"[PLACE_LOG] log {self.next_log} -> layer {self.curr_layer} position {pos} "
+            f"[PLACE_LOG] log {self.next_log} -> layer {self.curr_layer} position {pos} course {course} "
             f"({'perpendicular' if perpendicular else 'parallel'} to baseplates): "
-            f"x={xy[0]:.3f} y={xy[1]:.3f} tag z={z:.3f} yaw={np.degrees(yaw):.0f}deg"
+            f"x={xy[0]:.3f} y={xy[1]:.3f} z={z:.3f} yaw={np.degrees(yaw):.0f}deg"
         )
         return (xy[0], xy[1], z, yaw)
 
     def compute_place_pose(self, place_loc):  # Akil
         # calculate robot placement location: takes the placement location from next_log_place and returns the (x y z yaw)
         # the gripper needs to be at to set the log down there (yaw lines the log up with its side of the structure).
-        # Same convention as compute_grasp_pose (z = tag height - LOG_RADIUS), plus DROP_HEIGHT so the log is
-        # let go of a little above where it should end up
+        # Adds DROP_HEIGHT so the log is let go of a little above where it should end up
         if place_loc is None:
             return None
-        x, y, z_tag, yaw = place_loc
-        return (x, y, z_tag - LOG_RADIUS + DROP_HEIGHT, yaw)
+        x, y, z, yaw = place_loc
+        return (x, y, z + DROP_HEIGHT, yaw)
 
     # FSM actions
 
@@ -387,15 +451,19 @@ class lincoln_log_orchestrator_node(Node):
         # execute placement: moves above place_pose, lowers the log onto the structure and opens the gripper
         # (uses move_arm_to_position and set_gripper). The pickup in reverse: same heights as the pickup
         # (compute_place_pose already added DROP_HEIGHT)
+        # Returns False (without letting go) if the arm can't get to the spot
         x, y, z, yaw = place_pose
         self.get_logger().info("[PLACE_LOG] moving above spot")
-        self.move_arm_to_position(x, y, z + 0.04, 0, GRIPPER_DOWN, yaw)  # move above spot
+        if not self.move_arm_to_position(x, y, z + APPROACH_HEIGHT, 0, GRIPPER_DOWN, yaw):  # move above spot
+            return False
         self.get_logger().info("[PLACE_LOG] lowering onto structure")
-        self.move_arm_to_position(x, y, z + 0.01, 0, GRIPPER_DOWN, yaw)  # lower (DROP_HEIGHT above resting)
+        if not self.move_arm_to_position(x, y, z, 0, GRIPPER_DOWN, yaw):  # lower (DROP_HEIGHT above resting)
+            return False
         self.get_logger().info("[PLACE_LOG] opening gripper")
         self.set_gripper(1.0)  # let go
         self.get_logger().info("[PLACE_LOG] lifting away")
-        self.move_arm_to_position(x, y, z + 0.04, 0, GRIPPER_DOWN, yaw)  # straight up before going to neutral
+        self.move_arm_to_position(x, y, z + APPROACH_HEIGHT, 0, GRIPPER_DOWN, yaw)  # straight up before going to neutral
+        return True
 
 
 def main(args=None):

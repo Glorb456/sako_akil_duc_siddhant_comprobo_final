@@ -35,7 +35,8 @@ cd ~/ros2_ws/src/sako_akil_duc_siddhant_comprobo_final/bridge_data_robot-main
 USB_CONNECTOR_CHART=$(pwd)/usb_connector_chart.yml docker compose up robonet
 ```
 
-- `REALSENSE_SERIAL` is read from the `.env` file in that folder (`943222071518`), so you don't need to type it.
+- `REALSENSE_SERIAL` is read from the `.env` file in that folder. It is set to `000000000000`, which matches no camera, so the container leaves the RealSense free for `vision_node`. The container logs `...is NOT found` for the camera; that's expected.
+- The container's startup script reinstalls `moviepy==1.0.3` if it's missing (2.x crashes the arm server).
 - Wait for `Interbotix 'xs_sdk' node is up!`. Leave this terminal running.
 
 ## 2. Terminal 2: start the arm server (inside the container)
@@ -116,6 +117,99 @@ PYTHONPATH=$PYTHONPATH:$HOME/.local/lib/python3.12/site-packages \
 
 ---
 
+## 6. Keyboard teleop and reading the arm's position
+
+Use these to drive the arm by hand and to measure positions in the robot frame (x forward, y left, z up, in meters; origin under the waist at the bottom of the arm's base). This is how `TAG_OFF_X/Y/Z` in `vision_node.py` were measured: put the gripper tip on the center of tag 52 and read the position.
+
+Needs Terminals 1 and 2 running. **Stop the orchestrator first**: it and teleop would both send the arm commands.
+
+### Terminal 4: print the arm's position
+Prints the gripper's x, y, z, updated 5 times a second. If the server hasn't been initialized yet, it initializes it first (the arm moves to its start pose).
+
+```bash
+cd ~/ros2_ws/src/sako_akil_duc_siddhant_comprobo_final/bridge_data_robot-main
+source ~/teleop_env/bin/activate
+python3 - <<'EOF'
+import time, logging
+from widowx_envs.widowx_env_service import WidowXClient, WidowXConfigs
+c = WidowXClient("localhost", 5556); logging.getLogger().setLevel(logging.ERROR)
+o = c.get_observation()
+if o is None or len(o["state"]) == 0:
+    p = dict(WidowXConfigs.DefaultEnvParams); p["camera_topics"] = []
+    c.init(p, image_size=256)
+while True:
+    o = c.get_observation()
+    if o is not None and len(o["state"]):
+        x, y, z = o["state"][:3]
+        print(f"x = {x:.3f}   y = {y:.3f}   z = {z:.3f}      ", end="\r", flush=True)
+    time.sleep(0.2)
+EOF
+```
+
+### Terminal 5: keyboard teleop
+```bash
+cd ~/ros2_ws/src/sako_akil_duc_siddhant_comprobo_final/bridge_data_robot-main
+source ~/teleop_env/bin/activate
+python3 widowx_envs/widowx_envs/teleop.py --no-camera
+```
+
+Wait for the key list to print (10 to 20 seconds), then click the teleop window and use the keys:
+
+| Key | Action |
+|---|---|
+| `w` / `s` | forward / backward |
+| `a` / `d` | left / right |
+| `z` / `c` | up / down |
+| `i` / `k` | rotate yaw |
+| `j` / `l` | rotate pitch |
+| `n` / `m` | rotate roll |
+| space | open / close gripper |
+| `r` | reset the arm |
+| `q` | quit |
+
+The position Terminal 4 prints is the point midway between the two fingertips. That is the same point the orchestrator moves to the coordinates it computes.
+
+### Faster: move the arm by hand
+Turn the arm's motors off and move it yourself. **Hold the arm before running the first command: it drops as soon as the motors are off.**
+
+```bash
+cd ~/ros2_ws/src/sako_akil_duc_siddhant_comprobo_final/bridge_data_robot-main
+# motors off
+docker compose exec robonet bash -lic "rosservice call /wx250s/torque_enable \"{cmd_type: 'group', name: 'arm', enable: false}\""
+# motors on (move the arm back near its start pose first)
+docker compose exec robonet bash -lic "rosservice call /wx250s/torque_enable \"{cmd_type: 'group', name: 'arm', enable: true}\""
+```
+
+### Check a position: send the gripper somewhere
+Moves the gripper to x, y, z with the gripper pointing down (pitch 1.57). For example, 5 cm above tag 52:
+
+```bash
+source ~/teleop_env/bin/activate
+python3 -c "
+from widowx_envs.widowx_env_service import WidowXClient
+WidowXClient('localhost', 5556).move([0.098, -0.0435, 0.067, 0, 1.57, 0], blocking=True)"
+```
+
+If the arm doesn't move, Terminal 2 prints `no IK solution found`: the arm can't reach that pose.
+
+### Measure `GROUND_Z` (the table's height in the arm frame)
+The orchestrator works out every pickup and place height from `GROUND_Z` (top of `lincoln_log_orchestrator_node.py`) and won't start until it is set.
+Measure it with the motors on: lower the gripper in small steps until the fingertips touch the table. Don't use motors-off for this: the arm drops.
+
+```bash
+source ~/teleop_env/bin/activate
+python3 ~/ros2_ws/src/sako_akil_duc_siddhant_comprobo_final/tools/arm_move_and_read.py
+```
+
+1. Wait for the `>` prompt. If the arm wasn't initialized, it first moves to its start pose.
+2. Type `0.05 -0.30 0.05` (5 cm up, over where the logs lie).
+3. Keep lowering z by 0.005: `0.05 -0.30 0.045`, then `0.05 -0.30 0.04`, and so on. Switch to 0.002 steps when the fingertips get close.
+4. Stop at the first z where both fingertips just touch the table. Use the z **you typed** as `GROUND_Z`, not the one the arm reports. The typed value already includes the motors' sag, and the sag is what matters for where the arm actually goes.
+5. Do the same over the structure (for example `0.27 -0.04 ...`). If the two values differ by more than about 3 mm, use the structure's value: placement is more sensitive than pickup.
+6. Type `q`, set `GROUND_Z` in `lincoln_log_orchestrator_node.py`, and rebuild (section 3).
+
+---
+
 ## Shutting down
 
 1. Ctrl+C the orchestrator (terminal 4), then `vision_node` (terminal 3).
@@ -136,7 +230,7 @@ PYTHONPATH=$PYTHONPATH:$HOME/.local/lib/python3.12/site-packages \
 docker compose exec robonet bash -lic "go_neutral"
 docker compose exec robonet bash -lic "go_sleep"
 
-# keyboard teleop instead of the orchestrator (see bridge_data_robot-main/STARTUP.md for keys)
+# keyboard teleop instead of the orchestrator (keys and position reading: section 6)
 source ~/teleop_env/bin/activate
 python3 widowx_envs/widowx_envs/teleop.py --no-camera
 
