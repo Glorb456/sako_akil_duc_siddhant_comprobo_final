@@ -224,3 +224,6 @@ __marimo__/
 
 install/
 log/
+
+# local-only notes
+RUNNING.md
