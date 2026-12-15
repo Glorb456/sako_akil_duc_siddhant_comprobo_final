@@ -2,7 +2,7 @@
 #and publishes all the logs every timestep
 #   p1, p2 : centers of the log's two tags, in meters in the camera frame
 #            (x right, y down, z out of the lens, as seen in the published image)
-#   vec    : unit normal pointing out of the divot (average of the two tags' normals)
+#   vec    : direction along the log, from p2 to p1
 #   which two tags belong to which log comes from log_database.py
 #reads from : the RealSense color stream (/dev/videoN) at 1080p. Tags are found in the raw frame
 #   (undistorting the whole image blurs small tags), then only their corners are corrected with the calibration
@@ -12,49 +12,46 @@
 #   in_structure and visible are 1.0 (true) or 0.0 (false)
 #   log number n lives at data[11*(n-1) : 11*(n-1) + 11]
 #publishes to : 'vision/image_annotated' (Image), the camera feed with the tags and logs drawn on
-#   it also pops up in a window when SHOW_WINDOW is True, or view it with:
-#   ros2 run rqt_image_view rqt_image_view /vision/image_annotated
+#   it also pops up in a window when SHOW_WINDOW is True
 
 import os
-os.environ.setdefault('OPENCV_LOG_LEVEL', 'ERROR')  # hide warnings about camera nodes that can't capture
-import time  # noqa: E402
-import numpy as np  # noqa: E402
-import cv2 as cv  # noqa: E402
-from pupil_apriltags import Detector  # noqa: E402
-import rclpy  # noqa: E402
-from rclpy.node import Node  # noqa: E402
-from rclpy.executors import ExternalShutdownException  # noqa: E402
-from std_msgs.msg import Float32MultiArray  # noqa: E402
-from sensor_msgs.msg import Image  # noqa: E402
-from cv_bridge import CvBridge  # noqa: E402
+import time
+import numpy as np
+import cv2 as cv
+from pupil_apriltags import Detector
+import rclpy
+from rclpy.node import Node
+from rclpy.executors import ExternalShutdownException
+from std_msgs.msg import Float32MultiArray
+from sensor_msgs.msg import Image
+from cv_bridge import CvBridge
 
-from lincoln_log_placer.log_database import log_dict  # noqa: E402
+from lincoln_log_placer.log_database import log_dict #manually annotated april tag log database
 
-FLOATS_PER_LOG = 11
+cv.setLogLevel(2)  # errors only: hides warnings about camera nodes that can't capture
+
+FLOATS_PER_LOG = 11 # accuracy
 
 # the camera opens at the resolution saved in this file. calibration_1080p.npz is the RealSense's
 # factory calibration at 1920x1080 (needs USB 3); calibration.npz is ours from calibration_demo.py at 640x480
 CALIB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'calibration_1080p.npz')
-CAMERA_INDEX = 8      # /dev/videoN of the RealSense color stream; check with: ls -l /dev/v4l/by-id/
+CAMERA_INDEX = 8      # /dev/videoN of the RealSense color stream
 TAG_SIZE = 0.015      # meters, edge of the black square of one tag
 FLIP_180 = True       # the camera is mounted upside down
-ARROW_LENGTH = 0.03   # meters, length of the normal arrow drawn on the image
+ARROW_LENGTH = 0.03   # meters, length of the log direction arrow drawn on the image
 SHOW_WINDOW = True    # also show the annotated feed in a popup window
 
-ROBOT_FRAME_TAG_ID = 52 # id of robot tag (to find robot frame) assumed to be oriented in same x,y orientation as the arm
-# TODO measure: where the robot tag's center is in the robot frame (x forward, y left, z up, origin on the
-# waist axis at the bottom of the arm's base). The tag's x axis must point robot-forward and its y axis robot-left
-# measured 2026-12-14 by touching the gripper tip to the tag's center and reading the arm's position
-TAG_OFF_X = .095 # meters the tag is offset in x direction from robot's true origin
-TAG_OFF_Y = -.043 # in y direction
-TAG_OFF_Z = .017 # vertically
-# how the robot tag is turned relative to the arm: rotates tag-frame coordinates into robot axes
-# (radians, about the vertical axis). 0 means the tag's x axis points robot-forward and its y axis robot-left.
-# The window draws the resulting robot axes on the tag: red must point forward along the arm, green
-# to the arm's left. If they don't, change this by np.pi / 2: each +np.pi / 2 turns the drawn arrows 90 deg
-# clockwise (as seen in the window).
-# 2026-12-14: the tag was moved and turned; with -np.pi / 2 red pointed to the arm's left, so now 0.
-# Whenever the tag moves, also re-measure TAG_OFF_X/Y/Z above
+ROBOT_FRAME_TAG_ID = 52  # id of the tag that marks the robot frame
+
+# where the robot tag's center is in the robot frame (x forward, y left, z up, origin on the
+# waist axis at the bottom of the arm's base)
+TAG_OFF_X = .095   # meters
+TAG_OFF_Y = -.043
+TAG_OFF_Z = .017
+
+# how the robot tag is turned relative to the arm (radians, about the vertical axis).
+# 0 means the tag's x axis points robot-forward and its y axis robot-left needed for when we mount
+#sideways
 ROBOT_TAG_YAW = 0.0
 
 
@@ -66,6 +63,8 @@ def rot_z(angle):
 
 
 class log():
+    """Stores all log data such as where it is and whether the arm put it in the structure. Everything 
+    can be flattened to three 3 index tuples. Log ID is not used in implementation"""
     def __init__(self, p1, p2, vec, in_structure=0.0, visible=0.0):
         self.p1 = p1    # (x, y, z) of one end of the log
         self.p2 = p2    # (x, y, z) of the other end of the log
@@ -73,12 +72,11 @@ class log():
         self.in_structure = in_structure  # 1.0 if the log is part of the structure, else 0.0
         self.visible = visible            # 1.0 if the camera currently sees the log, else 0.0
         self.log_id = 0
-        #TODO send the log's ID as well
 
     def to_list(self):
         """ Flatten the log into
             [p1x, p1y, p1z, p2x, p2y, p2z, vecx, vecy, vecz, in_structure, visible] """
-        return [float(v) for v in (*self.p1, *self.p2, *self.vec, self.in_structure, self.visible)] #flattens the tuples so no list of tuples
+        return [float(v) for v in (*self.p1, *self.p2, *self.vec, self.in_structure, self.visible)]
 
 
 def logs_from_msg(msg):
@@ -102,7 +100,7 @@ class vision_node(Node):
         for i in range(max(log_dict)):
             self.log_list.append(log((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
 
-        # camera matrix and distortion coefficients from calibration.npz
+        # camera matrix and distortion coefficients from calibration.npz (or the 1080p version)
         calib = np.load(CALIB_PATH)
         self.mtx = calib['mtx']
         self.dist = calib['dist']
@@ -110,7 +108,7 @@ class vision_node(Node):
         self.frame_size = np.array([w - 1, h - 1])
 
         # fx, fy, cx, cy for drawing 3D points onto the image.
-        # rotating the image 180 degrees moves the image center to (w-1-cx, h-1-cy)
+        # assigning camera focal lengths and lens offset for calibration 
         fx, fy, cx, cy = self.mtx[0, 0], self.mtx[1, 1], self.mtx[0, 2], self.mtx[1, 2]
         if FLIP_180:
             cx, cy = (w - 1) - cx, (h - 1) - cy
@@ -175,9 +173,7 @@ class vision_node(Node):
         if not ok:
             return None, None
         R, _ = cv.Rodrigues(rvec)
-        return tvec.ravel(), R # returns the position of the tag and the rotation matrix for orientation (will use only z-axis except for robot frame tag)
-
-    # so i this currently returns the position in the camera frame and now I need to transform that into the frame of a specific tag, including the poses
+        return tvec.ravel(), R
 
     def detect_tags(self, frame):
         """ Return {tag_id: (center, normal, pixel_center, pixel_corners)} for every tag in
@@ -197,26 +193,12 @@ class vision_node(Node):
                 self.get_logger().info(f'robot tag {ROBOT_FRAME_TAG_ID} seen at {np.round(center, 3)} m (camera frame)',
                                        throttle_duration_sec=2.0)
                 continue
-            normal = r_mat[:,2] # extract the normal orientation of the tag (its z-axis in camera's reference frame)
+            normal = r_mat[:, 2]  # the tag's z axis in the camera frame
             if np.dot(normal, center) > 0:
                 normal = -normal  # point it out of the tag face, toward the camera if currently facing away
-            tags[d.tag_id] = [center, normal, d.center, d.corners] # list of the position (m), orientation (unitless), and center and corners in pixels
+            tags[d.tag_id] = [center, normal, d.center, d.corners]
 
-            # self.get_logger().info(f'num items for each tags detected {[len(sublist) for sublist in tags.values()]}') # recognizes tag
-
-        # NOTE: moved transformation to draw function
-        # # translate the tags to robot frame and rotate them to obtain tag positions in the robot frame
-        # if self.pos_origin is not None:
-        #     for id, tag in tags.items():
-        #         tags[id][0] = (r_mat_origin.T @ (tag[0]-pos_origin)).T # - np.array([TAG_OFF_X, TAG_OFF_Y, TAG_OFF_Z]).T).T # subtract the position of the origin in the cam frame and operate 
-        #         # self.get_logger().info('Frame Changed') # recognizes tag
-        #         #on the tag position with inverse rot_matrix for the robot tag
-        
-        # self.get_logger().info(f'num items for each tag detected tags after frame change {[len(sublist) for sublist in tags.values()]}')
-
-        # tag orientations are largely useless, all are expected to point upwards
-
-        return tags # TODO account for when the robot tag is not detected
+        return tags
 
     def update_logs(self, tags):
         """ Update every log whose two tags are both visible, mark the rest not visible
@@ -226,18 +208,15 @@ class vision_node(Node):
             if id_a not in tags or id_b not in tags:
                 l.visible = 0.0
                 continue
-            center_a, normal_a = tags[id_a][0], tags[id_a][1]
-            center_b, normal_b = tags[id_b][0], tags[id_b][1]
-            normal = (normal_a + normal_b) / np.linalg.norm(normal_a + normal_b)
+            center_a = tags[id_a][0]
+            center_b = tags[id_b][0]
 
-            # NOTE: rotation of the log (parallel line) is what's needed for end affector orientation, not the direction the tag faces
-            log_vec = center_a - center_b # vector between the two points of the log, if the arm faces the same direction and is in correct position then it can pick up log
-            # log_angle = np.arctan(log_vec) # obtain log angle, but quadrant is irrelevent 
+            # the gripper lines up with the log's long axis, not with the direction the tags face
+            log_vec = center_a - center_b
 
             l.p1 = tuple(center_a)
             l.p2 = tuple(center_b)
-            # l.vec = tuple(normal) # this should be replaces with log_dif
-            l.vec = tuple(log_vec) # store the heading vector of the log
+            l.vec = tuple(log_vec)
             l.visible = 1.0
             # TODO: decide when a log counts as in_structure
 
@@ -248,7 +227,8 @@ class vision_node(Node):
 
     def draw(self, frame, tags):
         """ Draw each tag's outline and id, and for each visible log a line between its
-            two tags, its midpoint and an arrow along its normal """
+            two tags, its midpoint and an arrow along its direction. We did not write this function, it was generated 
+            for debugging purposes """
         k = self.draw_scale
         thick = max(1, round(2 * k))  # line thickness
         for tag_id, (_, _, _, corners) in tags.items():
@@ -278,20 +258,15 @@ class vision_node(Node):
             if not l.visible:
                 continue
             midpoint = (np.array(l.p1) + np.array(l.p2)) / 2.0
-
-
             arrow_tip = midpoint + ARROW_LENGTH * np.array(l.vec)
-            # self.get_logger().info(f'Midpoint in rob frame {midpoint}') # NOTE: testing
             mid_px = self.project(midpoint)
 
-            # find the actual position of the midpoint in the robot frame if the robot tag is in view
+            # label the log with its midpoint in the robot frame once the robot tag has been seen
             midpoint_rob_frame = midpoint
             if self.pos_origin is not None:
                 midpoint_rob_frame = self.calibrate_camera_to_arm(midpoint)
                 self.get_logger().info(f'log {log_num} midpoint camera {np.round(midpoint, 3)} '
-                                       f'robot {np.round(midpoint_rob_frame, 3)}') # NOTE: testing
-
-
+                                       f'robot {np.round(midpoint_rob_frame, 3)}')
 
             cv.line(frame, self.project(l.p1), self.project(l.p2), (0, 200, 255), thick)
             cv.arrowedLine(frame, mid_px, self.project(arrow_tip), (255, 0, 255), thick, tipLength=0.3)
@@ -303,10 +278,14 @@ class vision_node(Node):
     def calibrate_camera_to_arm(self, cam_midpoint):
         """translate the logs midpoint to robot frame to obtain tag positions in the robot frame"""
         # position relative to the robot tag, then add where the tag is in the robot frame
+        # @ does matrix multiplication for easy coordinate frame transforms. We add tag offset because apriltag 52 not exactly at 
+        #robot origin
         return self.cam_to_robot_rot() @ (cam_midpoint-self.pos_origin) + np.array([TAG_OFF_X, TAG_OFF_Y, TAG_OFF_Z])
+
 
     def cam_to_robot_rot(self):
         """ Rotation from camera frame to robot frame: camera -> robot tag frame, then turn by ROBOT_TAG_YAW """
+        # same matrix multiplication syntax
         return rot_z(ROBOT_TAG_YAW) @ self.r_mat_origin.T
 
     def run_loop(self):
@@ -314,7 +293,7 @@ class vision_node(Node):
         frame = self.read_frame()
         if frame is None:
             for l in self.log_list:
-                l.visible = 0.0
+                l.visible = 0.0 # if no frame is output, set all logs to not visible
         else:
             tags = self.detect_tags(frame)
             self.update_logs(tags)
@@ -325,7 +304,7 @@ class vision_node(Node):
                 cv.imshow('vision_node', frame)
                 cv.waitKey(1)  # lets the window redraw
 
-        msg = Float32MultiArray()
+        msg = Float32MultiArray() # the log object cannot be passed as a topic, so we unpack and extend everything
         for l in self.log_list:
             if self.pos_origin is None:
                 # robot tag not seen yet: don't publish camera frame positions as if they were robot ones
@@ -335,8 +314,8 @@ class vision_node(Node):
             robot_log = log(tuple(self.calibrate_camera_to_arm(np.array(l.p1))),
                             tuple(self.calibrate_camera_to_arm(np.array(l.p2))),
                             tuple(self.cam_to_robot_rot() @ np.array(l.vec)), l.in_structure, l.visible)
-            msg.data.extend(robot_log.to_list()) # package the log data for publishing
-        self.logs_pub.publish(msg) # publish the log data in a ragged array
+            msg.data.extend(robot_log.to_list())
+        self.logs_pub.publish(msg)
 
 
 def main(args=None):
