@@ -5,7 +5,7 @@ future
 imageio
 imageio-ffmpeg<0.5.0
 matplotlib
-moviepy
+moviepy==1.0.3  # 2.x needs Python 3.9+, the container has 3.8
 opencv-python
 numpy>=1.23.4
 pyquaternion

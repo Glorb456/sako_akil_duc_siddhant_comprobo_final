@@ -17,6 +17,7 @@
 
 import os
 os.environ.setdefault('OPENCV_LOG_LEVEL', 'ERROR')  # hide warnings about camera nodes that can't capture
+import time  # noqa: E402
 import numpy as np  # noqa: E402
 import cv2 as cv  # noqa: E402
 from pupil_apriltags import Detector  # noqa: E402
@@ -41,9 +42,23 @@ ARROW_LENGTH = 0.03   # meters, length of the normal arrow drawn on the image
 SHOW_WINDOW = True    # also show the annotated feed in a popup window
 
 ROBOT_FRAME_TAG_ID = 52 # id of robot tag (to find robot frame) assumed to be oriented in same x,y orientation as the arm
-TAG_OFF_X = .2 # meters the tag is offset in x direction from robot's true origin
-TAG_OFF_Y = .2 # in y direction
-TAG_OFF_Z = .2 # vertically
+# TODO measure: where the robot tag's center is in the robot frame (x forward, y left, z up, origin on the
+# waist axis at the bottom of the arm's base). The tag's x axis must point robot-forward and its y axis robot-left
+# measured 2026-12-14 by touching the gripper tip to the tag's center and reading the arm's position
+TAG_OFF_X = .098 # meters the tag is offset in x direction from robot's true origin
+TAG_OFF_Y = -.0435 # in y direction
+TAG_OFF_Z = .017 # vertically
+# the robot tag is turned relative to the arm: its x axis points robot -y (right) and its y axis robot +x
+# (forward). This rotates tag-frame coordinates into robot axes (radians, about the vertical axis).
+# The window draws the resulting robot axes on the tag: red must point forward along the arm, green
+# to the arm's left. If they don't, try np.pi / 2, np.pi or 0
+ROBOT_TAG_YAW = -np.pi / 2
+
+
+def rot_z(angle):
+    """ Rotation matrix about the vertical (z) axis """
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
 
 
 
@@ -107,7 +122,9 @@ class vision_node(Node):
         # transformation info for camera to robot arm
         self.pos_origin = None
         self.r_mat_origin = None
-        
+        self.robot_tag_corners = None    # pixel corners of the robot tag when last seen (for drawing)
+        self.robot_tag_seen_time = None  # time.time() when the robot tag was last seen
+
         # open the camera at the resolution it was calibrated at
         self.cap = cv.VideoCapture(CAMERA_INDEX, cv.CAP_V4L2)
         self.cap.set(cv.CAP_PROP_FRAME_WIDTH, w)
@@ -165,15 +182,17 @@ class vision_node(Node):
             pointing out of the front of the tag """
         gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
         tags = {}
-        self.pos_origin = None
-        self.r_mat_origin = None
+        # pos_origin / r_mat_origin keep the robot tag's last pose: the camera doesn't move, and the arm
+        # can block the tag
         for d in self.detector.detect(gray):
             center, r_mat = self.tag_pose(d.corners)
             if center is None:
                 continue
             if d.tag_id == ROBOT_FRAME_TAG_ID:
                 self.pos_origin, self.r_mat_origin = center, r_mat
-                # self.get_logger().info('Robot Tag Found') # can find the correct robot tag
+                self.robot_tag_corners, self.robot_tag_seen_time = d.corners, time.time()
+                self.get_logger().info(f'robot tag {ROBOT_FRAME_TAG_ID} seen at {np.round(center, 3)} m (camera frame)',
+                                       throttle_duration_sec=2.0)
                 continue
             normal = r_mat[:,2] # extract the normal orientation of the tag (its z-axis in camera's reference frame)
             if np.dot(normal, center) > 0:
@@ -235,6 +254,22 @@ class vision_node(Node):
             cv.putText(frame, f'ID {tag_id}', (corners[:, 0].min(), corners[:, 1].min() - int(8 * k)),
                        cv.FONT_HERSHEY_SIMPLEX, 0.5 * k, (0, 255, 0), max(1, round(k)), cv.LINE_AA)
 
+        # robot tag: blue outline, the ROBOT's x axis in red and y axis in green (these should point
+        # forward along the arm and to the arm's left), and whether it is seen right now
+        if self.pos_origin is None:
+            status, color = f'ROBOT TAG {ROBOT_FRAME_TAG_ID} NEVER SEEN: logs not published', (0, 0, 255)
+        else:
+            age = time.time() - self.robot_tag_seen_time
+            status = f'robot tag {ROBOT_FRAME_TAG_ID} ' + ('seen' if age < 0.5 else f'last seen {age:.0f}s ago')
+            color = (0, 200, 0) if age < 0.5 else (0, 165, 255)
+            cv.polylines(frame, [self.robot_tag_corners.astype(int)], True, (255, 0, 0), thick)
+            origin_px = self.project(self.pos_origin)
+            for axis, axis_color in ((0, (0, 0, 255)), (1, (0, 255, 0))):
+                tip = self.pos_origin + 0.05 * self.cam_to_robot_rot()[axis, :]  # 5 cm along the robot's axis
+                cv.arrowedLine(frame, origin_px, self.project(tip), axis_color, thick, tipLength=0.2)
+        cv.putText(frame, status, (int(10 * k), int(25 * k)), cv.FONT_HERSHEY_SIMPLEX, 0.6 * k, color,
+                   max(1, round(k)), cv.LINE_AA)
+
         for log_num, (id_a, id_b) in log_dict.items():
             l = self.log_list[log_num - 1]
             if not l.visible:
@@ -250,20 +285,26 @@ class vision_node(Node):
             midpoint_rob_frame = midpoint
             if self.pos_origin is not None:
                 midpoint_rob_frame = self.calibrate_camera_to_arm(midpoint)
-                self.get_logger().info(f'log {log_num} midpoint {midpoint}') # NOTE: testing
+                self.get_logger().info(f'log {log_num} midpoint camera {np.round(midpoint, 3)} '
+                                       f'robot {np.round(midpoint_rob_frame, 3)}') # NOTE: testing
 
 
 
             cv.line(frame, self.project(l.p1), self.project(l.p2), (0, 200, 255), thick)
             cv.arrowedLine(frame, mid_px, self.project(arrow_tip), (255, 0, 255), thick, tipLength=0.3)
             cv.circle(frame, mid_px, int(5 * k), (0, 0, 255), -1)
-            cv.putText(frame, f'log {log_num}, robot position: {midpoint_rob_frame}', # {np.linalg.norm(midpoint):.2f}m', # magnitude of orientation vector doesn't matter
+            cv.putText(frame, f'log {log_num} ({midpoint_rob_frame[0]:.2f}, {midpoint_rob_frame[1]:.2f}, {midpoint_rob_frame[2]:.2f})',
                        (mid_px[0] - int(40 * k), mid_px[1] + int(30 * k)), cv.FONT_HERSHEY_SIMPLEX,
                        0.5 * k, (0, 0, 255), max(1, round(k)), cv.LINE_AA)
 
     def calibrate_camera_to_arm(self, cam_midpoint):
         """translate the logs midpoint to robot frame to obtain tag positions in the robot frame"""
-        return (self.r_mat_origin.T @ (cam_midpoint-self.pos_origin)).T # - np.array([TAG_OFF_X, TAG_OFF_Y, TAG_OFF_Z]).T).T # subtract the position of the origin in the cam frame and operate 
+        # position relative to the robot tag, then add where the tag is in the robot frame
+        return self.cam_to_robot_rot() @ (cam_midpoint-self.pos_origin) + np.array([TAG_OFF_X, TAG_OFF_Y, TAG_OFF_Z])
+
+    def cam_to_robot_rot(self):
+        """ Rotation from camera frame to robot frame: camera -> robot tag frame, then turn by ROBOT_TAG_YAW """
+        return rot_z(ROBOT_TAG_YAW) @ self.r_mat_origin.T
 
     def run_loop(self):
         """ Find the logs in the latest camera frame, then publish them every timestep """
@@ -283,7 +324,15 @@ class vision_node(Node):
 
         msg = Float32MultiArray()
         for l in self.log_list:
-            msg.data.extend(l.to_list()) # package the log data for publishing
+            if self.pos_origin is None:
+                # robot tag not seen yet: don't publish camera frame positions as if they were robot ones
+                msg.data.extend(log(l.p1, l.p2, l.vec, l.in_structure, 0.0).to_list())
+                continue
+            # publish in the robot frame: points get moved, the direction vector only gets rotated
+            robot_log = log(tuple(self.calibrate_camera_to_arm(np.array(l.p1))),
+                            tuple(self.calibrate_camera_to_arm(np.array(l.p2))),
+                            tuple(self.cam_to_robot_rot() @ np.array(l.vec)), l.in_structure, l.visible)
+            msg.data.extend(robot_log.to_list()) # package the log data for publishing
         self.logs_pub.publish(msg) # publish the log data in a ragged array
 
 

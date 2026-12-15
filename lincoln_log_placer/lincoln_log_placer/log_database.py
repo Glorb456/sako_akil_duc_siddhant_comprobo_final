@@ -1,7 +1,10 @@
 log_dict = {
+    # Logs 1 and 2 sit directly on top of the baseplate.
     1: (14, 15),
     2: (16, 17),
-    
+
+    # Each odd ID and the following even ID identify opposite sides of
+    # the same physical log: (3, 4), (5, 6), and so on through (25, 26).
     3: (28, 29),
     5: (0, 1),
     7: (20, 21),

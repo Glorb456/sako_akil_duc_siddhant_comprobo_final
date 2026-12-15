@@ -1,0 +1,6 @@
+source;share/lincoln_log_placer/hook/pythonpath.ps1
+source;share/lincoln_log_placer/hook/pythonpath.dsv
+source;share/lincoln_log_placer/hook/pythonpath.sh
+source;share/lincoln_log_placer/hook/ament_prefix_path.ps1
+source;share/lincoln_log_placer/hook/ament_prefix_path.dsv
+source;share/lincoln_log_placer/hook/ament_prefix_path.sh
