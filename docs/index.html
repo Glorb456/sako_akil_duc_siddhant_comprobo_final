@@ -564,11 +564,56 @@
 
     <section id="testing">
       <h2>Testing and Evaluation</h2>
-      <!-- EDIT: fill this in. Your notes were:
-       - talk about unit tests
-       - talk about how we added log info to debug the FSM while testing
-       - visual tests that we did -->
-      <p>[Testing and evaluation to be added.]</p>
+
+      <h3>Unit Tests</h3>
+      <p>
+        Unit tests are organized into two tiers. The distinction exists because the two tiers validate
+        different things. The first tier is sim-only tests: <code>sim_wiggle_test.py</code>,
+        <code>sim_move_around_test.py</code>, and <code>sim_pickup_drop_test.py</code>. These publish
+        synthetic joint states directly to RViz. No hardware is involved. They are useful for validating
+        motion logic and visualizing a sequence quickly, without needing the full container and arm-server
+        stack running. The second tier is real-hardware tests: <code>wiggle_test.py</code>,
+        <code>move_around_test.py</code>, and <code>pickup_drop_test.py</code>. These drive the actual arm
+        through <code>WidowXClient</code>. They validate real behavior, not only logic.
+      </p>
+      <p>
+        Each test checks something specific. <code>wiggle_test</code> is a basic connectivity and smoothness
+        sanity check. <code>move_around_test</code> commands the arm to six waypoints spanning the real
+        workspace bounds and checks the reported position against the target within a 2 cm tolerance. This is
+        an actual pass/fail check, not just a confirmation that the arm moved. <code>pickup_drop_test</code>
+        runs the full approach, descend, grasp, lift, and drop cycle. All of these live in a separate
+        <code>unit_tests/</code> folder. They are decoupled from the main closed-loop code, so they can be run
+        independently to sanity-check the arm or simulation pipeline at any point.
+      </p>
+
+      <h3>Visual Tests</h3>
+      <p>
+        The live OpenCV calibration window in <code>calibrate_camera_to_base.py</code> was added so
+        calibration is not blind terminal-only interaction. It draws tag outlines on the two gripper tags,
+        shows a green or red "BOTH VISIBLE" status indicator, displays a sample counter, and supports
+        keyboard-driven recording. The RViz live mirror pipes real joint encoder data through
+        <code>rosbridge_server</code>, <code>roslibpy</code>, and a custom bridge node into RViz. This gives a
+        visual, real-time confirmation that the arm's actual pose matches what the software believes. It also
+        includes a translucent workspace-bounds marker. Three screen recordings were also captured: wiggle,
+        moving, and pickup-drop. Each demonstrates one of the test sequences in motion and serves as visual
+        test evidence.
+      </p>
+
+      <h3>FSM Debugging via Odometry</h3>
+      <p>
+        After each commanded move, <code>move_arm_to_position</code> reads back the arm's actual reported
+        position. This is <code>get_observation()['state'][:3]</code>, which comes from the arm's own encoder
+        odometry. The reported position is then compared against the intended target. The function already
+        computes an error distance and logs a warning if that error exceeds approximately 2 cm. This provides
+        visibility into mismatches between where the FSM believes the arm went and where the arm actually is.
+        During testing, this error value was watched to catch failed grasps and placements and to verify that
+        the arm reached pickup and place poses before the next FSM state fired.
+      </p>
+      <p>
+        One gap remains. The warning fires, but the FSM does not currently act on it. It is informational only.
+        It is not yet tied into retry or correction logic. This connects to the open-loop gap described
+        earlier: the error check exists, but nothing responds to it.
+      </p>
     </section>
 
     <section id="future">
