@@ -386,7 +386,7 @@
   <p>
     Vision supplies only the log's horizontal position and heading. The grasp point is the midpoint between
     the log's two tags in x and y. The height does not come from the camera, because its height estimate
-    varied by about 2 cm, which is too much for a log this small. Instead, every height the arm goes to is a
+    varied by about 2 cm, which is too much for a log this small. Instead, we made it so that every height the arm goes to is a
     measured table height plus fixed offsets. We measured the table height by teleoperating the arm until
     its fingertips touched the table and reading the arm's reported height. The node never sends the gripper
     below that height. We also made sure that the gripper points straight down and that its fingers close
@@ -405,15 +405,15 @@
 
   <h3>Structure Position and Placement Order</h3>
   <p>
-    The structure's position comes from the two baseplate logs, and is worked out once and remembered. From
-    their poses, the node finds the direction the baseplates run, the line along each baseplate, and the two
+    The structure's position comes from the two baseplate logs. From
+    their poses, we made the node finds the direction the baseplates run, the line along each baseplate, and the two
     ends. This gives four positions in each layer: left and right, which run parallel to the baseplates, and
     back and front, which run across them. A counter steps through them in order. The first layer starts at
     the back position, because the baseplates already fill the left and right positions. After the fourth
     position, the counter returns to the start and the layer number goes up by one.
   </p>
   <p>
-    The height for each log does not use the camera. It is the measured table height plus the grasp offset,
+    The height for each log does not use the camera. It is the table height that we measured plus the grasp offset,
     plus a fixed step for the first course and a smaller fixed step for each course above it. A course is one
     level of logs. Logs placed across the baseplates form one course, and the next parallel pair forms the
     following one. The log is released slightly above its final resting height, so it drops into place
@@ -643,7 +643,7 @@
         receiving movement commands, since the goal of our project was to implement the CV and movement algorithms
         only
         through the vessel of the WidowX. We also used GenAI to rapidly overlay and visualize the detected april tags,
-        their IDs and their locations as output by the detect_tags and solvePnP functions we implemented. Finally we
+        their IDs and their locations as output by the detect_tags and solvePnP functions we implemented. We alsoFinally we
         used
         GenAI to format this website to improve asthetic value and therefore readability. GenAI made was not used to
         create or modify and text written.
