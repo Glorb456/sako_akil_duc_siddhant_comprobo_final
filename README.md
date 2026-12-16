@@ -1,8 +1,13 @@
-# sako_akil_duc_siddhant_comprobo_final
+# lincoln_log_placer
 
-## Installing Dependencies
+### Computational Robotic Final Project
 
-**0. Install Dependencies for Trossen WidowX Robotic Arm.** Follow the computational setup for connecting to the WidowX arm found [here]("https://github.com/rail-berkeley/bridge_data_robot"). 
+
+## Setting up the Bridge
+
+**0. Install Dependencies for Trossen WidowX Robotic Arm.** Follow the computational setup for connecting to the WidowX arm found [here](https://github.com/rail-berkeley/bridge_data_robot). 
+
+Long link: https://github.com/rail-berkeley/bridge_data_robot
 
 ## Running
 
@@ -47,3 +52,12 @@ PYTHONPATH=$PYTHONPATH:$USER_SITE python -m lincoln_log_placer.lincoln_log_orche
 ```bash
 docker compose exec robonet bash -lic "go_sleep"
 ```
+
+## Contributers
+- Siddhant Kulkarni 
+- Dionysus Lively
+- Duc Nguyen
+- Akil Pugalenthi
+
+## Project Website
+https://glorb456.github.io/sako_akil_duc_siddhant_comprobo_final/
