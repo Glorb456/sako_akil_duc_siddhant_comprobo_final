@@ -176,6 +176,23 @@
         gap: 10px 14px
       }
     }
+
+    figure {
+      margin: 14px auto;
+      text-align: center;
+    }
+
+    figure img {
+      margin: 0 auto;
+    }
+
+    figcaption {
+      margin-top: 6px;
+      color: #555;
+      font-style: italic;
+      font-size: 10pt;
+      text-align: center;
+    }
   </style>
 </head>
 
@@ -189,11 +206,11 @@
         CompRobo Final Project - Sako, Akil, Duc &amp; Siddhant
       </p>
       <nav>
+        <a href="#team">
+          Team
+        </a>
         <a href="#overview">
           Overview
-        </a>
-        <a href="#system">
-          System Architecture
         </a>
         <a href="#milestone1">
           Milestone 1
@@ -204,13 +221,41 @@
         <a href="#finalintegration">
           Final Integration
         </a>
-        <a href="#team">
-          Team
+        <a href="#design_decisions">
+          Design
+        </a>
+        <a href="#challenges">
+          Challenges
+        </a>
+        <a href="#gen_ai_statment">
+          GenAI Statement
+        </a>
+        <a href="#comp_setup">
+          Computational Setup
         </a>
       </nav>
     </div>
   </header>
   <main class="container">
+    <section id="team">
+      <h2>
+        Team
+      </h2>
+      <ul class="team-list">
+        <li>
+          Dionysus Lively
+        </li>
+        <li>
+          Akil Pugalenthi
+        </li>
+        <li>
+          Duc Nguyen
+        </li>
+        <li>
+          Siddhant Kulkarni
+        </li>
+      </ul>
+    </section>
     <section id="overview">
       <h2>
         Overview
@@ -223,20 +268,22 @@
         and all relevant Lincoln Logs in a 3D space, then using the arm to autonomously build simple house structures as
         described below.
       </p>
-      <img alt="WidowX arm" src="arm.png">
+      <figure>
+        <img alt="WidowX arm" src="arm.png">
+        <figcaption>
+          <b>Figure 1.</b> Image of the WidowX arm used.
+        </figcaption>
+      </figure>
       <p>
-        Below is a sketch for our plan and our setup. The camera will likely be a Zed2I depth camera which will allow
-        us to track our progress on the tower, as well as where the next log to pick up is.
+        Below is a sketch for our plan and our setup. We used a Zed2I depth camera to track logs, the arm base and tower
+        completion.
       </p>
-      <img alt="WidowX arm" src="3dsketch.png">
-    </section>
-    <section id="system">
-      <h2>
-        System Architecture
-      </h2>
-      <p>
-      </p>
-      <img alt="WidowX arm" src="system.png">
+      <figure>
+        <img alt="WidowX arm" src="3dsketch.png">
+        <figcaption>
+          <b>Figure 2.</b> Initial design idea.
+        </figcaption>
+      </figure>
     </section>
     <section id="milestone1">
       <h2>
@@ -247,7 +294,12 @@
         to it to validate the feasibility of our project.
         We first breifly simulated simple movements as depicted below.
       </p>
-      <img alt="WidowX arm" src="rvissim.png">
+      <figure>
+        <img alt="WidowX arm" src="rvissim.png">
+        <figcaption>
+          <b>Figure 3.</b> WidowX in simulation.
+        </figcaption>
+      </figure>
       <p>
         Next, we successfully built a simple log house with the arm using teleop.
         The demo of the log and even roof placement is in the demo video below.
@@ -266,7 +318,12 @@
         in the 3D camera frame which is needed to determine correct poses to pass to the arm.
         An image of one log with location and tag information overlayed is shown below.
       </p>
-      <img ,="" alt="Singular log with cv" src="CV1log.jpeg">
+      <figure>
+        <img ,="" alt="Singular log with cv" src="CV1log.jpeg">
+        <figcaption>
+          <b>Figure 4.</b> Overlay testing for april tag recognition.
+        </figcaption>
+      </figure>
       <p>
         In the previous image, only one pose vector is shown since the 4th tag in the background
         is not recognized by our alrogithm.
@@ -281,345 +338,343 @@
         </i>
         is depicted below.
       </p>
-      <img ,="" alt="multi log with cv" src="CVMultiLog.jpeg">
+      <figure>
+        <img ,="" alt="multi log with cv" src="CVMultiLog.jpeg">
+        <figcaption>
+          <b>Figure 5.</b> April tag reognition for whole structure and extra Lincoln Logs.
+        </figcaption>
+      </figure>
       <p>
         Using ID information we can differentiate different logs including those already stacked on the cabin.
         In additional to log positional information, this is critical for choosing the appropriate logs to manipulate.
       </p>
-
-      <section id="team">
-        <h2>
-          Team
-        </h2>
-        <ul class="team-list">
-          <li>
-            Sako
-          </li>
-          <li>
-            Akil
-          </li>
-          <li>
-            Duc
-          </li>
-          <li>
-            Siddhant
-          </li>
-        </ul>
-      </section>
-  </main>
-  <section class="report" id="finalintegration">
-    <h2 id="finalintegration">
-      Final Integration and Outcomes
-    </h2>
-    <p>
-      For our final integration we decided on a dual
-      node setup, where one node computes the log positions in 3d space and converts from camera to robot frame of
-      reference, and then publishes that data to a log positions topic. From there, the other node uses these
-      positions to move the arm to that position (plus an offset so it hovers above the log instead of going inside
-      it) using the inbuilt inverse kinematics solver. Since the robot knows where the structure sits, we use a simple
-      cyclical script to determine the position on the structure (forward, backward, left, right) where the log must
-      be placed. The robot returns to a neutral position before every pick and place command so it doesn’t bump into
-      anything, and the process repeats until there are no more visible logs or the set amount of layers defined in
-      the program is reached.
-    </p>
-    <p>
-      Our program can effectively locate and store the locations of the logs using the
-      openCV library when they are not being covered by the arm. As we will discuss later, due to the geometry of the
-      logs themselves we see most success in detection when they are placed parallel to the camera. The arm is able to
-      detect and pick up logs with a high degree of success, however placing the logs requires a high level of
-      precision that is not always reached by the arm. This is due to a combination of factors, one of which is servo
-      drift and the other is likely imperfect conversion from camera to robot frame from our method of
-      transformation.
-    </p>
-    <p>
-      &lt;TODO Embed Video of Final Demo&gt;
-    </p>
-    <p>
-      &lt;Architecture Diagram&gt;
-    </p>
-    <h2 id="h.g4dmb1i3y7d3">
-      Design Decisions
-    </h2>
-    <h3 id="h.njlu7oy73nph">
-      Robot Arm Movement
-    </h3>
-    <p>
-      <img alt="" src="states.png" title="">
-    </p>
-    <p>
-      Figure _. Flowchart that shows the different states of the FSM
-    </p>
-    <p>
-      Early on, we decided to implement a Finite state machine for the robotics movements
-      that built the structure. We introduced 4 states as mentioned in the figure above. In the first state, the code
-      looks for April tags on logs. When it finds it, it stores its location and moves to the next state where we
-      convert the location of the log from camera frame to robot frame, pick up the log and go to a neutral position.
-      After, the code switches state to Place log where it computes location of where it needs to place the log in
-      robot frame, places the log at that location, and then returns to neutral location. These first three states
-      keep on cycling in a loop until the structure is complete and all the logs are used, at which point the state
-      switches to Done.
-    </p>
-    <h3 id="h.qzugw6qya0l">
-      Camera Mounting
-    </h3>
-    <p>
-      <img alt="" src="cv_overlay.png" title="">
-    </p>
-    <p>
-      Figure _. Camera output with debugging apriltag positions and center points
-      with robot apriltag axes shown with red and green arrows
-    </p>
-    <p>
-      Our camera is mounted 30 degrees from normal and directly 90 degrees from the forward
-      direction of the robot. Our main consideration when choosing a camera mounting position was the visibility of
-      the tags themselves. The only large flat surface on the logs is the inside of the divot where the logs connect.
-      However, if the logs are too far from parallel (as shown above) some corners of the apriltag, which the opencv
-      library uses to determine the position and orientation of the tag, are covered by the edges of the divot. We
-      mitigated this by designing an adapter to mount the camera as high as possible on a large camera tripod.
-    </p>
-    <p>
-      <img alt="" src="mounted_cam.png" title="">
-      <img alt="" src="cam_mount.png" title="">
-    </p>
-    <p>
-      Figure _ and _. Camera mounting hardware CAD, camera mounting hardware on
-      tripod with camera
-    </p>
-    <h3 id="h.vqpu26egnfxu">
-      Localizing Logs in 3d Space and Initial Frame
-      Transforms
-    </h3>
-    <h3 id="h.30q16q1v6qt9">
-    </h3>
-    <p>
-      After deciding the angle of our camera and detecting the april tags using the OpenCV
-      april tag detector library, we needed to determine the location of each tag relative to the camera. Implementing
-      the solvePnP (solve for position and pose) OpenCV function we determined the location and pose of each tag
-      relative to the camera using as little as one non-stereo image. We accomplished this by specifying the intrinsic
-      parameters of the camera and the true width (in meters) of each tag and executing the
-      SOLVEPNP_IPPE_SQUARE flag to the PnP solver. This function maps the corners of each tag using the
-      intrinsic parameters of the camera and the specified width of the tag under the assumption that all points on
-      the tag are on the same plane
-      and
-      &nbsp;form a square. The
-      output of the function is two vectors: one that represents the position of the tag in 3D space relative to the
-      camera and a second which is a vector representing the elements of a 3D rotation matrix that, when operated on
-      coordinates in the tag’s frame, orients them in the direction of the camera frame. Once oriented in the camera
-      frame, these points may be translated by the negative of the position vector of a given tag to obtain the
-      position of the original point in the camera’s frame. Though the location of the tags in the Camera’s frame are
-      already output by solvePnP, we still needed to transform the points into the robot arm’s frame. To reduce the
-      need for hardcoded variables susceptible to change, we placed one final tag on the base of the robot arm that
-      would approximate the robot’s frame. Using the inverse of the transformations output by the solvePnP function
-      for the robot base tag, we transformed the positions of all the log tags into the base robot frame.
-    </p>
-    <h1 id="h.yrictskoct1h">
-      Challenges
-    </h1>
-    <h3 id="h.wy6f9z82rkl">
-      Camera to Robot Frame Final transform
-    </h3>
-    <p>
-      Once we acquire the inverse transformation matrix (a rotation and translation) that
-      relates the camera and robot reference frames from the robot base tag, converting coordinates to the base robot
-      frame was a simple matrix multiplication operation. Translating between the base robot tag and the true robot
-      frame was much less exact; we measured the offset in the robot’s internal inverse kinematics coordinate system
-      by moving the arm to that point, however this did not account for rotation of the robot base tag creating
-      positional discrepancies the more the robot moved away from the tag. Despite this, our calculated orientations
-      and positions of fixed points, or tags, in both camera and robot reference frames output adequate log positions
-      that allowed our end-affector to largely successfully pick up and place logs as intended.
-    </p>
-    <h3 id="h.1dzr1awc611f">
-      Servo drift
-    </h3>
-    <p>
-      Due to the open loop nature of our implementation for checking where the arm is in 3d
-      space, as well as the lack of being able to calibrate the arm itself (the arm is lying about where it says it
-      is) the arm has considerable drift and becomes more inaccurate over time. Our method of relating the robot frame
-      to camera frame (giving the camera a known anchor point which is the robot apriltag, and then recording exact
-      robot encoder position at that point) is not foolproof because both sides of that relation have some level of
-      noise and inaccuracy. Lincoln log placement needs to be reasonably precise, but the servos tend to drift or have
-      offsets when attempting to build the structure.
-    </p>
-
-    <h1 id="h.igs16rakbe7x">
-      Gen AI Statement
-    </h1>
-    <p>
-      We used GenAI to debug WidowX docker issues, particularly related to properly
-      receiving movement commands, since the goal of our project was to implement the CV and movement algorithms only
-      through the vessel of the WidowX. We also used GenAI to rapidly overlay and visualize the detected april tags,
-      their IDs and their locations as output by the detect_tags and solvePnP functions we implemented. Finally we used
-      GenAI to format this website to improve asthetic value and therefore readability. GenAI made was not used to
-      create or modify and text written.
-    </p>
-    <h1 id="h.olsi31pjboek">
-      Computational Setup
-    </h1>
-    <h3 id="h.rtux45csda6u">
-      Running
-    </h3>
-    <p>
-      Replace
-      &lt;ws&gt;
-      &nbsp;with your
-      ROS 2 workspace and
-      &lt;venv&gt;
-      &nbsp;with the Python venv that
-      has
-      widowx_envs
-      &nbsp;and
-      edgeml
-      &nbsp;installed.
-    </p>
-    <p>
-      0. Hardware.
-      &nbsp;Power the arm and plug in its U2D2 USB,
-      then plug the RealSense into a USB 3 port. Do this before starting the container.
-    </p>
-    <p>
-      1. Robot container (Terminal 1).
-      &nbsp;Starts the WidowX arm
-      driver (ROS 1). Wait for
-      Interbotix 'xs_sdk' node is up!
-      .
-    </p>
-    <p>
-      
-      cd
-      &lt;ws&gt;/src/sako_akil_duc_siddhant_comprobo_final/bridge_data_robot-main
-    </p>
-    <p>
-      USB_CONNECTOR_CHART=$(
-      pwd
-      )/usb_connector_chart.yml docker compose up robonet
-    </p>
-    <p>
-      
-    </p>
-    <p>
-      2. Arm server (Terminal 2).
-      &nbsp;Accepts arm commands on
-      port 5556. Wait for
-      Action server is listening on port 5556
-      .
-    </p>
-    <p>
-      
-      cd
-      &lt;ws&gt;/src/sako_akil_duc_siddhant_comprobo_final/bridge_data_robot-main
-    </p>
-    <p>
-      docker compose
-      exec
-      robonet
-      bash -lic
-      "widowx_env_service --server"
-    </p>
-    <p>
-      
-    </p>
-    <p>
-      3. Build (host).
-      &nbsp;Rebuild after every code
-      change.
-    </p>
-    <p>
-      
-      cd
-      &lt;ws&gt;
-    </p>
-    <p>
-      colcon build --packages-select lincoln_log_placer
-    </p>
-    <p>
-      source
-      install/setup.bash
-    </p>
-    <p>
-      
-    </p>
-    <p>
-      4. Vision node (Terminal 3).
-      &nbsp;Reads the RealSense and
-      publishes
-      /logs
-      . If it can't open the camera, set
-      CAMERA_INDEX
-      &nbsp;in
-      vision_node.py
-      &nbsp;to the RealSense color stream's
-      /dev/videoN
-      &nbsp;index.
-    </p>
-    <p>
-      
-      ros2 run lincoln_log_placer vision_node
-    </p>
-    <p>
-      
-    </p>
-    <p>
-      5. Orchestrator (Terminal 4).
-      &nbsp;Reads
-      /logs
-      &nbsp;and drives the arm. It needs the venv's Python, so
-      ros2 run
-      &nbsp;won't work. Set
-      GROUND_Z
-      &nbsp;in
-      lincoln_log_orchestrator_node.py
-      &nbsp;first.
-    </p>
-    <p>
-      
-      source
-      /opt/ros/jazzy/setup.bash
-    </p>
-    <p>
-      source
-      &lt;ws&gt;/install/setup.bash
-    </p>
-    <p>
-      USER_SITE=$(python3 -m site --user-site)
-    </p>
-    <p>
-      source
-      &lt;venv&gt;/bin/activate
-    </p>
-    <p>
-      PYTHONPATH=$PYTHONPATH:$USER_SITE python -m
-      lincoln_log_placer.lincoln_log_orchestrator_node
-    </p>
-    <p>
-      
-    </p>
-    <h3 id="h.9zfg4ltm3okm">
-      Shutting down
-    </h3>
-    <p>
-      Ctrl+C the orchestrator and vision node, then put the arm to sleep and Ctrl+C the
-      server and container:
-    </p>
-    <p>
-      
-      docker compose
-      exec
-      robonet bash -lic
-      "go_sleep"
-    </p>
-    <p>
-      
-    </p>
-  </section>
-  <footer class="site-footer">
-    <div class="container">
+    </section>
+    <section id="finalintegration">
+      <h2 id="finalintegration">
+        Final Integration and Outcomes
+      </h2>
       <p>
-        <a href="https://github.com/Glorb456/sako_akil_duc_siddhant_comprobo_final">
-          GitHub Repo
+        For our final integration we decided on a dual
+        node setup, where one node computes the log positions in 3D space and converts from camera to robot frame of
+        reference, and then publishes that data to a log positions topic. From there, the other node uses these
+        positions to move the arm to that position (plus an offset so it hovers above the log instead of going inside
+        it) using the inbuilt inverse kinematics solver. Since the robot knows where the structure sits, we use a simple
+        cyclical script to determine the position on the structure (forward, backward, left, right) where the log must
+        be placed. The robot returns to a neutral position before every pick and place command so it doesn’t bump into
+        anything, and the process repeats until there are no more visible logs or the set amount of layers defined in
+        the program is reached.
+      </p>
+      <p>
+        Our program can effectively locate and store the locations of the logs using the
+        openCV library when they are not being covered by the arm. As we will discuss later, due to the geometry of the
+        logs themselves we see most success in detection when they are placed parallel to the camera. The arm is able to
+        detect and pick up logs with a high degree of success, however placing the logs requires a high level of
+        precision that is not always reached by the arm. This is due to a combination of factors, one of which is servo
+        drift and the other is likely imperfect conversion from camera to robot frame from our method of
+        transformation.
+      </p>
+      <p>
+        &lt;TODO Embed Video of Final Demo&gt;
+      </p>
+      <h3>
+        System Architecture
+      </h3>
+      <p>
+      </p>
+      <figure>
+        <img alt="WidowX arm" src="system.png">
+        <figcaption>
+          <b>Figure 6.</b> Final system architecture diagram.
+        </figcaption>
+      </figure>
+      <h2 id="design_decisions">
+        Design Decisions
+      </h2>
+      <h3>
+        Robot Arm Movement
+      </h3>
+      <p>
+        Early on, we decided to implement a Finite state machine for the robotics movements
+        that built the structure. We introduced 4 states as mentioned in the figure above. In the first state, the code
+        looks for April tags on logs. When it finds it, it stores its location and moves to the next state where we
+        convert the location of the log from camera frame to robot frame, pick up the log and go to a neutral position.
+        After, the code switches state to Place log where it computes location of where it needs to place the log in
+        robot frame, places the log at that location, and then returns to neutral location. These first three states
+        keep on cycling in a loop until the structure is complete and all the logs are used, at which point the state
+        switches to Done.
+      </p>
+      <h3 id="h.qzugw6qya0l">
+        Camera Mounting
+      </h3>
+      <p>
+      </p>
+      <figure>
+        <img alt="" src="cv_overlay.png" title="">
+        <figcaption>
+          <b>Figure 7.</b> Camera output with overlaid apriltag outlines and center points
+          with the robot frame's axes shown with red and green arrows.
+        </figcaption>
+      </figure>
+
+      <p>
+        Our camera is mounted 30 degrees from normal and directly 90 degrees from the forward
+        direction of the robot. Our main consideration when choosing a camera mounting position was the visibility of
+        the tags themselves. The only large flat surface on the logs is the inside of the divot where the logs connect.
+        However, if the logs are too far from parallel (as shown above) some corners of the apriltag, which the opencv
+        library uses to determine the position and orientation of the tag, are covered by the edges of the divot. We
+        mitigated this by designing an adapter to mount the camera as high as possible on a large camera tripod.
+      </p>
+      <p>
+      </p>
+      <figure>
+        <img alt="" src="mounted_cam.png" title="">
+        <figcaption>
+          <b>Figure 7.</b> Camer when mounted on the tripod.
+        </figcaption>
+      </figure>
+      <figure>
+        <img alt="" src="cam_mount.png" title="">
+        <figcaption>
+          <b>Figure 7.</b> CAD of camera mount.
+        </figcaption>
+      </figure>
+      <h3 id="h.vqpu26egnfxu">
+        Localizing Logs in 3D Space and Initial Frame
+        Transforms
+      </h3>
+      <h3 id="h.30q16q1v6qt9">
+      </h3>
+      <p>
+        After deciding the angle of our camera and detecting the april tags using the OpenCV
+        april tag detector library, we needed to determine the location of each tag relative to the camera. Implementing
+        the solvePnP (solve for position and pose) OpenCV function we determined the location and pose of each tag
+        relative to the camera using as little as one non-stereo image. We accomplished this by specifying the intrinsic
+        parameters of the camera and the true width (in meters) of each tag and executing the
+        SOLVEPNP_IPPE_SQUARE flag to the PnP solver. This function maps the corners of each tag using the
+        intrinsic parameters of the camera and the specified width of the tag under the assumption that all points on
+        the tag are on the same plane
+        and
+        &nbsp;form a square. The
+        output of the function is two vectors: one that represents the position of the tag in 3D space relative to the
+        camera and a second which is a vector representing the elements of a 3D rotation matrix that, when operated on
+        coordinates in the tag’s frame, orients them in the direction of the camera frame. Once oriented in the camera
+        frame, these points may be translated by the negative of the position vector of a given tag to obtain the
+        position of the original point in the camera’s frame. Though the location of the tags in the Camera’s frame are
+        already output by solvePnP, we still needed to transform the points into the robot arm’s frame. To reduce the
+        need for hardcoded variables susceptible to change, we placed one final tag on the base of the robot arm that
+        would approximate the robot’s frame. Using the inverse of the transformations output by the solvePnP function
+        for the robot base tag, we transformed the positions of all the log tags into the base robot frame.
+      </p>
+      <h2 id="challenges">
+        Challenges
+      </h2>
+      <h3>
+        Camera to Robot Frame Final transform
+      </h3>
+      <p>
+        Once we acquire the inverse transformation matrix (a rotation and translation) that
+        relates the camera and robot reference frames from the robot base tag, converting coordinates to the base
+        robot
+        frame was a simple matrix multiplication operation. Translating between the base robot tag and the true robot
+        frame was much less exact; we measured the offset in the robot’s internal inverse kinematics coordinate system
+        by moving the arm to that point, however this did not account for rotation of the robot base tag creating
+        positional discrepancies the more the robot moved away from the tag. Despite this, our calculated orientations
+        and positions of fixed points, or tags, in both camera and robot reference frames output adequate log
+        positions
+        that allowed our end-affector to largely successfully pick up and place logs as intended.
+      </p>
+      <h3 id="h.1dzr1awc611f">
+        Servo drift
+      </h3>
+      <p>
+        Due to the open loop nature of our implementation for checking where the arm is in 3d
+        space, as well as the lack of being able to calibrate the arm itself (the arm is lying about where it says it
+        is) the arm has considerable drift and becomes more inaccurate over time. Our method of relating the robot
+        frame
+        to camera frame (giving the camera a known anchor point which is the robot apriltag, and then recording exact
+        robot encoder position at that point) is not foolproof because both sides of that relation have some level of
+        noise and inaccuracy. Lincoln log placement needs to be reasonably precise, but the servos tend to drift or
+        have
+        offsets when attempting to build the structure.
+      </p>
+      <h2 id="gen_ai_statment">
+        Gen AI Statement
+      </h2>
+      <p>
+        We used GenAI to debug WidowX docker issues, particularly related to properly
+        receiving movement commands, since the goal of our project was to implement the CV and movement algorithms
+        only
+        through the vessel of the WidowX. We also used GenAI to rapidly overlay and visualize the detected april tags,
+        their IDs and their locations as output by the detect_tags and solvePnP functions we implemented. Finally we
+        used
+        GenAI to format this website to improve asthetic value and therefore readability. GenAI made was not used to
+        create or modify and text written.
+      </p>
+      <h2 id="comp_setup">
+        Computational Setup
+      </h2>
+      <h3>
+        Setting up the Bridge
+      </h3>
+      <p>
+        <strong>
+          0. Install Dependencies for Trossen WidowX Robotic Arm.
+        </strong>
+        Follow the computational setup for
+        connecting to the WidowX arm found
+        <a href="https://github.com/rail-berkeley/bridge_data_robot">
+          here.
         </a>
       </p>
-    </div>
-  </footer>
+      <p>
+        Long link:
+        <a href="https://github.com/rail-berkeley/bridge_data_robot">
+          https://github.com/rail-berkeley/bridge_data_robot
+        </a>
+      </p>
+      <h3 id="running">
+        Running
+      </h3>
+      <p>
+        Replace
+        <code>
+     &lt;ws&gt;
+    </code>
+        with your ROS 2 workspace and
+        <code>
+     &lt;venv&gt;
+    </code>
+        with the Python venv that
+        has
+        <code>
+     widowx_envs
+    </code>
+        and
+        <code>
+     edgeml
+    </code>
+        installed.
+      </p>
+      <p>
+        <strong>
+          1. Hardware.
+        </strong>
+        Power the arm and plug in its U2D2 USB, then plug the RealSense into a USB 3 port.
+        Do this before starting the container.
+      </p>
+      <p>
+        <strong>
+          2. Robot container (Terminal 1).
+        </strong>
+        Starts the WidowX arm driver (ROS 1). Wait for
+        <code>
+     Interbotix 'xs_sdk' node is up!
+    </code>
+        .
+      </p>
+      <pre><code class="lang-bash"><span class="hljs-keyword">cd</span> <span class="hljs-symbol">&lt;ws&gt;</span>/src/sako_akil_duc_siddhant_comprobo_final/bridge_data_robot-main
+USB_CONNECTOR_CHART=$(<span class="hljs-keyword">pwd</span>)/usb_connector_chart.yml docker compose <span class="hljs-keyword">up</span> robonet
+</code></pre>
+      <p>
+        <strong>
+          3. Arm server (Terminal 2).
+        </strong>
+        Accepts arm commands on port 5556. Wait for
+        <code>
+     Action server is listening on port 5556
+    </code>
+        .
+      </p>
+      <pre><code class="lang-bash"><span class="hljs-symbol">cd</span> &lt;ws&gt;/src/sako_akil_duc_siddhant_comprobo_final/<span class="hljs-keyword">bridge_data_robot-main
+</span><span class="hljs-symbol">docker</span> compose exec robonet <span class="hljs-keyword">bash </span>-lic <span class="hljs-string">"widowx_env_service --server"</span>
+</code></pre>
+      <p>
+        <strong>
+          4. Build (host).
+        </strong>
+        Rebuild after every code change.
+      </p>
+      <pre><code class="lang-bash"><span class="hljs-keyword">cd</span> <span class="hljs-symbol">&lt;ws&gt;</span>
+colcon build --packages-select lincoln_log_placer
+<span class="hljs-keyword">source</span> install/setup.bash
+</code></pre>
+      <p>
+        <strong>
+          5. Vision node (Terminal 3).
+        </strong>
+        Reads the RealSense and publishes
+        <code>
+     /logs
+    </code>
+        . If it
+        can't open the camera, set
+        <code>
+     CAMERA_INDEX
+    </code>
+        in
+        <code>
+     vision_node.py
+    </code>
+        to the RealSense color
+        stream's
+        <code>
+     /dev/videoN
+    </code>
+        index.
+      </p>
+      <pre><code class="lang-bash">ros2 <span class="hljs-keyword">run</span><span class="bash"> lincoln_log_placer vision_node</span>
+</code></pre>
+      <p>
+        <strong>
+          6. Orchestrator (Terminal 4).
+        </strong>
+        Reads
+        <code>
+     /logs
+    </code>
+        and drives the arm. It needs the
+        venv's Python, so
+        <code>
+     ros2 run
+    </code>
+        won't work. Set
+        <code>
+     GROUND_Z
+    </code>
+        in
+        <code>
+     lincoln_log_orchestrator_node.py
+    </code>
+        first.
+      </p>
+      <pre><code class="lang-bash"><span class="hljs-keyword">source</span> /<span class="hljs-keyword">opt</span>/ros/jazzy/setup.bash
+<span class="hljs-keyword">source</span> <span class="hljs-symbol">&lt;ws&gt;</span>/install/setup.bash
+USER_SITE=$(<span class="hljs-keyword">python3</span> -<span class="hljs-keyword">m</span> site --user-site)
+<span class="hljs-keyword">source</span> <span class="hljs-symbol">&lt;venv&gt;</span>/bin/activate
+PYTHONPATH=$PYTHONPATH:$USER_SITE <span class="hljs-keyword">python</span> -<span class="hljs-keyword">m</span> lincoln_log_placer.lincoln_log_orchestrator_node
+</code></pre>
+      <p>
+        <strong>
+          Shutting down.
+        </strong>
+        Ctrl+C the orchestrator and vision node, then put the arm to sleep and Ctrl+C the
+        server and container:
+      </p>
+      <pre><code class="lang-bash"><span class="hljs-symbol">docker</span> compose exec robonet <span class="hljs-keyword">bash </span>-lic <span class="hljs-string">"go_sleep"</span>
+</code></pre>
+    </section>
+    <footer class="site-footer">
+      <div class="container">
+        <p>
+          <a href="https://github.com/Glorb456/sako_akil_duc_siddhant_comprobo_final">
+            GitHub Repo
+          </a>
+        </p>
+        <p>
+          Long Link: https://github.com/Glorb456/sako_akil_duc_siddhant_comprobo_final
+        </p>
+      </div>
+    </footer>
 
 
 </body>
