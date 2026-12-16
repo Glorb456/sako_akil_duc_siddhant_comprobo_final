@@ -3,7 +3,6 @@
 bash $(dirname "$0")/setup.sh || exit 1
 
 python_node_string='python_node:=false'
-camera_string='realsense:=true'
 
 source /opt/ros/noetic/setup.bash
 source ~/interbotix_ws/devel/setup.bash
@@ -18,4 +17,4 @@ pip show moviepy 2>/dev/null | grep -q '^Version: 1.0.3$' || pip install -q 'mov
 exec roslaunch widowx_controller widowx_rs.launch \
     ${video_stream_provider_string} camera_connector_chart:=/tmp/camera_connector_chart \
     serial_no_camera1:=${REALSENSE_SERIAL} \
-    python_node:=false realsense:=true
+    python_node:=false realsense:=${ENABLE_REALSENSE_NODE:-true}

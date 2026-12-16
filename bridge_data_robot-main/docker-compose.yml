@@ -10,6 +10,9 @@ services:
       - DISPLAY=:0
       # empty = use the first RealSense found; set to your camera's serial if you have several
       - REALSENSE_SERIAL=${REALSENSE_SERIAL:-}
+      # set to false to skip starting the realsense2_camera node entirely, e.g. when the host
+      # needs direct access to the RealSense at the same time as this container
+      - ENABLE_REALSENSE_NODE=${ENABLE_REALSENSE_NODE:-true}
     user: robonet:1002
     stdin_open: true
     tty: true

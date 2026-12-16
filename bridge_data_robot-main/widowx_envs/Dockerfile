@@ -107,3 +107,8 @@ RUN git clone https://github.com/youliangtan/edgeml && \
 # Create alias to python3 widowx_envs/widowx_envs/widowx_env_service.py
 # This is a workaround for pip3 install -e .
 RUN echo 'alias widowx_env_service="python3 ~/widowx_envs/widowx_envs/widowx_env_service.py"' >> ~/.bashrc
+
+# Force the pinned moviepy version as the last word: something earlier in this build
+# (not requirements.txt, which already pins it) quietly upgrades it to 2.x, which breaks
+# on this image's Python 3.8 ("TypeError: 'type' object is not subscriptable")
+RUN source ~/myenv/bin/activate && pip install 'moviepy==1.0.3'
